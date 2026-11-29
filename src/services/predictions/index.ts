@@ -18,8 +18,12 @@ import type { FixtureDataModel } from '../../models/fixtures';
 
 const endpoint = '/predictions/';
 
-export const getPredictionsByLeagueSeason = async ({ leagueId, season }: { leagueId: number; season: number }) => {
-  return readPredictionPages<PredictionsPayload>(endpoint, { league: leagueId, season });
+export const getPredictionsByLeagueSeason = async ({ leagueId, season, range, cachedOnly }: {
+  leagueId: number; season: number; range?: { from: string; to: string }; cachedOnly?: boolean;
+}) => {
+  return readPredictionPages<PredictionsPayload>(endpoint, {
+    league: leagueId, season, ...(range ? { ...range, prepare: cachedOnly ? 'cached' : 'true' } : {}),
+  });
 };
 
 export const getPredictionsByFixture = async (fixtureId: number) => {
@@ -45,6 +49,14 @@ export interface PredictionsPayload {
   results?: number;
   errors?: unknown;
   response?: PredictionEnvelopeRow[];
+  preparation?: {
+    status: 'ready' | 'empty' | 'waiting' | 'failed';
+    available: number;
+    reused: number;
+    generated: number;
+    reason?: string;
+    retryAfter?: number;
+  };
 }
 
 const readPredictionPages = async <T extends PredictionsPayload>(

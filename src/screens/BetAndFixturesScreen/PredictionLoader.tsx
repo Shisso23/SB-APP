@@ -4,13 +4,14 @@ export const PredictionLoader: React.FC<{
   leagueCount: number;
   statistical: boolean;
   hasPreviousForecasts: boolean;
-}> = ({ leagueCount, statistical, hasPreviousForecasts }) => {
+  leagueProgress?: { name: string; detail: string }[];
+}> = ({ leagueCount, statistical, hasPreviousForecasts, leagueProgress = [] }) => {
   const [takingLonger, setTakingLonger] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => setTakingLonger(true), 60_000);
     return () => window.clearTimeout(timer);
   }, []);
-  const message = statistical ? 'Loading match data and published probabilities…' : 'Loading match data and preparing rule-based forecasts…';
+  const message = statistical ? 'Checking stored forecasts and preparing missing matches…' : 'Loading match data and preparing rule-based forecasts…';
 
   return (
     <section aria-label="Prediction loading" className="rounded-2xl border border-emerald-300/40 bg-[#152136] p-4 sm:p-5">
@@ -22,9 +23,12 @@ export const PredictionLoader: React.FC<{
           <p className="mt-2 text-sm leading-relaxed text-slate-300">
             {leagueCount} selected {leagueCount === 1 ? 'league' : 'leagues'}. {takingLonger
               ? 'Still working. Some requests take longer depending on data availability.'
-              : 'This usually takes about a minute.'}
+              : statistical ? 'Stored forecasts appear as soon as they’re available.' : 'This usually takes about a minute.'}
           </p>
           {hasPreviousForecasts && <p className="mt-2 text-sm text-slate-300">Your previous forecasts remain below.</p>}
+          {statistical && <ul aria-label="League progress" className="mt-3 space-y-1 text-sm text-slate-300">
+            {leagueProgress.map(({ name, detail }, index) => <li key={`${name}-${index}`}><strong>{name}</strong> · {detail}</li>)}
+          </ul>}
         </div>
       </div>
     </section>

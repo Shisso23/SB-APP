@@ -8,10 +8,10 @@ afterEach(() => jest.useRealTimers());
 test('reports work in progress and shows a longer wait message after one minute', () => {
   const { unmount } = render(<PredictionLoader leagueCount={2} statistical hasPreviousForecasts />);
   const status = screen.getByRole('status', { name: 'Prediction progress' });
-  expect(status).toHaveTextContent('Loading match data and published probabilities');
-  expect(screen.getByText(/usually takes about a minute/)).toBeInTheDocument();
+  expect(status).toHaveTextContent('Checking stored forecasts and preparing missing matches');
+  expect(screen.getByText(/Stored forecasts appear as soon as/)).toBeInTheDocument();
   act(() => { jest.advanceTimersByTime(60_000); });
-  expect(status).toHaveTextContent('Loading match data and published probabilities');
+  expect(status).toHaveTextContent('Checking stored forecasts and preparing missing matches');
   expect(screen.getByText(/Still working/)).toBeInTheDocument();
   expect(screen.getByText(/Your previous forecasts remain below/)).toBeInTheDocument();
   unmount();

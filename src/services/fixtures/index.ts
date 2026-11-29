@@ -6,9 +6,14 @@
  * `paging`/`response`) so existing screens continue to parse them.
  */
 import { apiGet } from '../api/client';
-import { FixturesFilterModel } from '../../models/fixtures/index';
+import { EnvelopeResponse } from '../api/types';
+import { FixtureDataModel, FixturesFilterModel } from '../../models/fixtures/index';
 
 const endpoint = '/fixtures/';
+
+export const getStoredFixturesByIds = (ids: number[]) => apiGet<EnvelopeResponse<FixtureDataModel>>(endpoint, {
+  params: { ids: ids.join(','), page_size: ids.length },
+});
 
 /** Build query params from the shared filter model, dropping empty values. */
 const toParams = (filters: FixturesFilterModel) => {

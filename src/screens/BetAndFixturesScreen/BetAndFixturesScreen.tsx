@@ -24,7 +24,7 @@ import {
   FixturesFilterModel,
   FixturesModel,
 } from '../../models/fixtures';
-import { getFilteredFixtures } from '../../services/fixtures';
+import { getFilteredFixtures, getStoredFixturesByIds } from '../../services/fixtures';
 import {
   StandingsModel,
   StandingsDataStandingModel,
@@ -50,13 +50,14 @@ import { describeFailure } from '../../services/api/failures';
 import { useAuth } from '../../services/auth/AuthProvider';
 import { getMe, isAccessActive, predictionHorizonOf } from '../../services/access';
 import type { MeResponse } from '../../services/access/types';
-import { getPredictionsByLeagueSeason, getPredictionsByFixture, getHighlightLevels, getPredictionWorkspace, getCurrentPredictionWorkspace, savePredictionWorkspace, clearPredictionWorkspace, SavedPredictionLeague, MarketHighlight, PredictionEnvelopeRow } from '../../services/predictions';
+import { getPredictionsByFixture, getHighlightLevels, getPredictionWorkspace, getCurrentPredictionWorkspace, savePredictionWorkspace, clearPredictionWorkspace, SavedPredictionLeague, MarketHighlight, PredictionEnvelopeRow } from '../../services/predictions';
 import { usePremiumRedirect } from '../../hooks/usePremiumRedirect';
 import { marketDisplayLabel } from '../../services/predictions/market-label';
 import { FORECAST_HIGHLIGHTS, ForecastId, LEGACY_FORECAST_IDS, forecastProbability, visibleForecastPrediction } from '../../config/forecast-highlights';
 import { ProbabilityTrack } from './ProbabilityTrack';
 import { ForecastHighlight } from './ForecastHighlight';
 import { PredictionLoader, WorkspaceRestoreLoader } from './PredictionLoader';
+import prepareLeagueForecasts from './prepareLeagueForecasts';
 import { SuggestedBetList } from './SuggestedBetList';
 import { CountryIndicator, LeagueOption } from './LeagueOption';
 import { LeagueLoadErrors, LeagueLoadFailure } from './LeagueLoadErrors';
@@ -570,6 +571,8 @@ const BetAndFixturesScreen: React.FC = () => {
 
   const [leaguesFilters] = useState<LeaguesFilterModel>({ current: true, type: 'League' });
   const [allLeagues, setAllLeagues] = useState<LeagueDataModel[] | null>(null);
+  const leagueCatalogRef = useRef(allLeagues);
+  leagueCatalogRef.current = allLeagues;
 
   // Search (debounced)
   const leagueSearchRef = useRef<HTMLInputElement>(null);
@@ -987,7 +990,13 @@ const BetAndFixturesScreen: React.FC = () => {
       if (firstRestore && predictionMode === 'statistical') {
         const lastBatch = response.data.lastBatch?.length
           ? response.data.lastBatch : response.data.leagues.length <= MAX_BATCH ? response.data.leagues : [];
-        setRestoredBatch({ owner, ids: Array.from(new Set(lastBatch.map(league => league.leagueId))).slice(0, MAX_BATCH) });
+        const ids = Array.from(new Set(lastBatch.map(league => league.leagueId))).slice(0, MAX_BATCH);
+        if (leagueCatalogRef.current && !selectionEditedRef.current) {
+          restoredSelectionOwnerRef.current = owner;
+          setSelectedBatch(leagueCatalogRef.current.filter(league => ids.includes(league.league.id)));
+        } else if (!leagueCatalogRef.current) {
+          setRestoredBatch({ owner, ids });
+        }
       }
       if (firstRestore && predictionMode === 'statistical' && response.data.from && response.data.to
         && (range.from !== response.data.from || range.to !== response.data.to)) {
@@ -1215,8 +1224,14 @@ const BetAndFixturesScreen: React.FC = () => {
 
   // ===== BET flow =====
   const [loadingBatch, setLoadingBatch] = useState(false);
+  const deskMounted = useRef(true);
+  useEffect(() => {
+    deskMounted.current = true;
+    return () => { deskMounted.current = false; };
+  }, []);
   const predictionRunInFlight = useRef(false);
   const [requestLeagueCount, setRequestLeagueCount] = useState(0);
+  const [leagueProgress, setLeagueProgress] = useState<Record<number, { name: string; detail: string }>>({});
   const predictionLoaderRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!loadingBatch) return;
@@ -1316,6 +1331,9 @@ const BetAndFixturesScreen: React.FC = () => {
     const runFailures: Record<number, LeagueLoadFailure> = {};
     setRetryingLeagueIds(retryFailures ? Array.from(runIds) : []);
     setRequestLeagueCount(runLeagues.length);
+    setLeagueProgress(Object.fromEntries(runLeagues.map(({ league }) =>
+      [league.id, { name: league.name, detail: 'Checking stored forecasts' }],
+    )));
     setLoadingBatch(true);
     setBatchFeedback(null);
     setFixtureLoadWarnings([]);
@@ -1325,12 +1343,15 @@ const BetAndFixturesScreen: React.FC = () => {
     const toStr   = moment(toDate).format('YYYY-MM-DD');
     const optionIds = [...selectedOptions.map(o => o.id)].sort((a,b) => a-b);
 
-    // Determine cache hits vs misses (per-league)
-    const predCache = await readPredictionsCache();
+    const statistical = predictionMode === 'statistical';
+    const range = { from: fromStr, to: toStr };
+    // Statistical forecasts are served using the canonical server inputs. The
+    // fixture and standings caches below are only inputs to the legacy rules.
+    const predCache = statistical ? { items: [] } : await readPredictionsCache();
     const hits: PredictionsCacheItem[] = [];
     const misses: LeagueDataModel[] = [];
 
-    for (const lg of runLeagues) {
+    for (const lg of statistical ? [] : runLeagues) {
       const season = lg.seasons.find(s => s.current === true)?.year || lg.seasons[0]?.year;
       const item = predCache.items.find(it =>
         cacheKeyMatch(it, lg.league.id, season, fromStr, toStr, optionIds) &&
@@ -1344,7 +1365,7 @@ const BetAndFixturesScreen: React.FC = () => {
 
     // new fixtures if any misses (multi-season) — also tells us whether we hit network per league
     let fetchedFixtures: FixtureDataModel[] = [];
-    let fetchedLeagueCount = 0; // <<< CHANGE: track leagues that actually triggered network
+    let fetchedLeagueCount = statistical ? runLeagues.length : 0;
     if (misses.length > 0) {
       const responses = await getLeaguesSeasonsFixtures(misses, refreshCurrentSeason, retryFailures ? new Map(retryFailures.map(failure => [failure.league.league.id, failure.fixtureSeasons])) : undefined);
       fetchedFixtures = responses.flatMap(r => r.fixtures);
@@ -1358,7 +1379,7 @@ const BetAndFixturesScreen: React.FC = () => {
     }
 
     // ensure standings
-    const standingsResult = await ensureStandingsFor(runLeagues, new Set(runLeagues.filter(league =>
+    const standingsResult = await ensureStandingsFor(statistical ? [] : runLeagues, new Set(runLeagues.filter(league =>
       failedLeagueLoads[league.league.id]?.standings || retryFailures?.some(failure => failure.league.league.id === league.league.id && failure.standings)
     ).map(league => league.league.id)));
     standingsResult.failures.forEach(result => {
@@ -1380,7 +1401,7 @@ const BetAndFixturesScreen: React.FC = () => {
     // predict
     const mergedAll = dedupeFixtures([...allFixtures, ...cachedFixtures, ...fetchedFixtures]);
     const currentWindow = filterBetweenDates(filterFutureFixtures(mergedAll), fromDate, toDate);
-    const predictionWindow = currentWindow.filter(fixture => runIds.has(fixture.league.id));
+    const predictionWindow = statistical ? [] : currentWindow.filter(fixture => runIds.has(fixture.league.id));
 
     const knownResults = new Map<number, { homeGoals: number; awayGoals: number }>();
     mergedAll.forEach((fixture) => {
@@ -1405,38 +1426,106 @@ const BetAndFixturesScreen: React.FC = () => {
 
     // Let the browser paint the status before synchronous prediction calculations.
     await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-    const freshPred = runPredict({
+    const freshPred = statistical ? [] : runPredict({
       allFixturesLocal: mergedAll,
       currentFixturesLocal: predictionWindow,
       leaguesStandingsLocal: standingsForPrediction
     });
 
-    // A league read returns the stored forecasts, after any synchronous
-    // on-demand generation the server needed to build them.
     const publishedPredictions = new Map<number, DeskForecast>();
     const oddsMessages: Record<number, string> = {};
-    if (predictionMode === 'statistical') {
-      leagueLoop: for (const league of runLeagues) {
-        const season = league.seasons.find((entry) => entry.current)?.year ?? league.seasons[0]?.year;
-        if (!season) continue;
+    if (statistical) {
+      let accessError: unknown;
+      const queue = [...runLeagues];
+      const needsPreparation = new Set<number>();
+      const isCurrent = () => deskMounted.current && accountRef.current === runOwner && !accessError;
+      const updateProgress = (league: LeagueDataModel, detail: string) => {
+        setLeagueProgress(previous => ({ ...previous, [league.league.id]: { name: league.league.name, detail } }));
+      };
+      const loadLeague = async (league: LeagueDataModel, cachedOnly: boolean) => {
+        const leagueId = league.league.id;
+        const season = league.seasons.find(entry => entry.current)?.year ?? league.seasons[0]?.year;
+        if (!season) {
+          runFailures[leagueId] = { league, fixtureSeasons: [], standings: false, messages: ['The current season is unavailable.'] };
+          updateProgress(league, 'Season unavailable');
+          return;
+        }
+        if (!cachedOnly) updateProgress(league, 'Preparing missing forecasts');
         try {
-          const response = await getPredictionsByLeagueSeason({ leagueId: league.league.id, season });
-          const rows = (response.data as { response?: PredictionEnvelopeRow[] })?.response ?? [];
-          rows.forEach((row) => {
-            const prediction = predictionRowToFixturePrediction(row);
-            if (!prediction) return;
-            publishedPredictions.set(prediction.fixture.fixture.id, prediction);
-          });
+          await prepareLeagueForecasts({ leagueId, season, range, cachedOnly }, data => {
+            const rows = (data.response ?? []).map(predictionRowToFixturePrediction)
+              .filter((prediction): prediction is DeskForecast => !!prediction && hasUpcomingKickoff(prediction));
+            const readyFixtures = filterBetweenDates(rows.map(prediction => prediction.fixture), fromDate, toDate);
+            const included = new Set(readyFixtures.map(fixture => fixture.fixture.id));
+            const ready = rows.filter(prediction => included.has(prediction.fixture.fixture.id));
+            if (ready.length) {
+              ready.forEach(prediction => publishedPredictions.set(prediction.fixture.fixture.id, prediction));
+              setEnginePredictions(previous => ({
+                ...previous, ...Object.fromEntries(ready.map(prediction => [prediction.fixture.fixture.id, prediction])),
+              }));
+              setAllFixtures(previous => dedupeFixtures([...previous, ...readyFixtures]));
+            }
+            const phase = data.preparation;
+            if (cachedOnly && phase?.status === 'waiting') needsPreparation.add(leagueId);
+            updateProgress(league, phase?.status === 'waiting'
+              ? (ready.length ? 'Available forecasts shown · waiting for more' : 'Waiting for forecast preparation')
+              : phase?.status === 'failed' ? 'Preparation incomplete'
+                : phase?.generated ? 'New forecasts ready'
+                  : ready.length ? 'Stored forecasts ready' : 'No eligible fixtures');
+          }, isCurrent);
         } catch (error) {
+          if (!isCurrent()) return;
           const message = describePredictionsFailure(error);
-          runFailures[league.league.id] = { league, fixtureSeasons: [], standings: false, messages: [message] };
-          // A premium/session failure applies to every selected league; stop retrying.
+          runFailures[leagueId] = { league, fixtureSeasons: [], standings: false, messages: [message] };
+          updateProgress(league, 'Could not complete');
           if (error instanceof PremiumRequiredError || error instanceof SessionExpiredError || error instanceof SignInRequiredError) {
-            runLeagues.forEach((other) => { runFailures[other.league.id] = { league: other, fixtureSeasons: [], standings: false, messages: [message] }; });
+            accessError = error;
+            runLeagues.forEach(other => {
+              runFailures[other.league.id] = { league: other, fixtureSeasons: [], standings: false, messages: [message] };
+            });
             if (error instanceof PremiumRequiredError) redirectToAccessPass(error);
-            break leagueLoop;
           }
         }
+      };
+      const lookupWorker = async () => {
+        while (queue.length && isCurrent()) {
+          const league = queue.shift();
+          if (league) await loadLeague(league, true);
+        }
+      };
+      // Show stored results first. Serialize only the leagues needing work so
+      // a customer's own batch doesn't compete for the existing pipeline lock.
+      await Promise.all(Array.from({ length: Math.min(2, runLeagues.length) }, lookupWorker));
+      for (const league of runLeagues) {
+        if (!isCurrent()) break;
+        if (needsPreparation.has(league.league.id)) await loadLeague(league, false);
+      }
+      if (!deskMounted.current || accountRef.current !== runOwner) return;
+      const prepared = Array.from(publishedPredictions.values());
+      predictionWindow.push(...prepared.map(prediction => prediction.fixture));
+      mergedAll.push(...prepared.map(prediction => prediction.fixture));
+
+      // Only look up completed matches that are still tracked in this browser.
+      // A settlement read can be retried separately from forecast preparation.
+      const due = Array.from(new Set(readPaperRecord().selections
+        .filter(selection => !selection.settled && selection.kickoff <= Date.now())
+        .map(selection => selection.fixtureId))).slice(0, 100);
+      if (due.length && !accessError) {
+        void getStoredFixturesByIds(due).then(({ data }) => {
+          if (!deskMounted.current || accountRef.current !== runOwner) return;
+          const settledFixtures: FixtureDataModel[] = data.response ?? [];
+          const scores = new Map(settledFixtures.filter(fixture => fixture.fixture.status.short === 'FT'
+            && Number.isFinite(fixture.goals.home) && Number.isFinite(fixture.goals.away)).map(fixture => [
+              fixture.fixture.id, { homeGoals: fixture.goals.home, awayGoals: fixture.goals.away },
+            ]));
+          const settled = settlePaperRecord(readPaperRecord(), scores);
+          if (settled.settledCount) {
+            writePaperRecord(settled.record);
+            setPaperSelections(settled.record.selections);
+          }
+        }).catch(() => {
+          // Keep unresolved picks for the next canonical result check.
+        });
       }
       const now = Date.now();
       predictionWindow.forEach((fixture) => {
@@ -1522,8 +1611,8 @@ const BetAndFixturesScreen: React.FC = () => {
 
     let batchForecasts = engineResultsForCache;
     if (predictionMode === 'statistical') {
-      const successful = runLeagues.filter(league => !runFailures[league.league.id]
-        && Array.from(publishedPredictions.values()).some(prediction => prediction.fixture.league.id === league.league.id));
+      const leaguesWithForecasts = new Set(Array.from(publishedPredictions.values(), prediction => prediction.fixture.league.id));
+      const successful = runLeagues.filter(league => leaguesWithForecasts.has(league.league.id));
       if (successful.length) {
         try {
           const response = await savePredictionWorkspace({
@@ -1600,7 +1689,7 @@ const BetAndFixturesScreen: React.FC = () => {
     setPredictedFixtures(mergedPred);
 
     // Start cooldown only after the full allowed batch has been fetched.
-    if (fetchedLeagueCount >= MAX_BATCH) {
+    if (!retryFailures && fetchedLeagueCount >= MAX_BATCH) {
       setLastBetAt(Date.now());
     }
 
@@ -1831,7 +1920,7 @@ const BetAndFixturesScreen: React.FC = () => {
           {showPredictionGuide && hasPredictionAccess === true && (
             <aside aria-label="How to run predictions" className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-slate-700 bg-[#152136] px-4 py-3">
               <p className="max-w-2xl self-center text-sm text-slate-200">
-                Match dates determine which fixtures appear. A request usually takes about a minute.
+                Match dates determine which fixtures appear. Saved forecasts show first while missing matches are prepared.
               </p>
               <button type="button" aria-label="Dismiss prediction guide" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl hover:bg-slate-700"
                 onClick={() => {
@@ -2049,7 +2138,7 @@ const BetAndFixturesScreen: React.FC = () => {
             <button type="button" onClick={() => { setWorkspaceError(''); setRestoreAttempt(value => value + 1); }} className="ml-3 underline">Retry access and saved predictions</button>
           </div>}
           {loadingBatch && <div ref={predictionLoaderRef} className="scroll-mt-4">
-            <PredictionLoader leagueCount={requestLeagueCount} statistical={predictionMode === 'statistical'} hasPreviousForecasts={displayedFixtureIds.length > 0} />
+            <PredictionLoader leagueCount={requestLeagueCount} statistical={predictionMode === 'statistical'} hasPreviousForecasts={displayedFixtureIds.length > 0} leagueProgress={Object.values(leagueProgress)} />
           </div>}
           <LeagueLoadErrors failures={Object.values(failedLeagueLoads)} warnings={fixtureLoadWarnings}
             loading={loadingBatch} retryingIds={retryingLeagueIds} onRetry={failures => handleBet(true, failures)} />

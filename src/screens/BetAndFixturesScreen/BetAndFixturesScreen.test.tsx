@@ -176,6 +176,7 @@ beforeEach(async () => {
       return Promise.resolve({ data: { has_prediction_access: true, prediction_access_ends_at: '2099-01-01' } });
     }
     if (endpoint === '/predictions/') {
+      if (failRefresh) return Promise.reject(new Error('Forecast service unavailable'));
       const season = options.params.season;
       if (season !== currentYear) return Promise.resolve({ data: { response: [], errors: [], results: 0 } });
       const now = Date.now();
@@ -196,6 +197,10 @@ beforeEach(async () => {
       return Promise.resolve({ data: { response, errors: [], results: 2 } });
     }
     if (endpoint === '/fixtures/') {
+      if (options.params.ids) {
+        const result = makeApiFixture(900, Date.now() - 3_600_000, currentYear, resultFinished);
+        return Promise.resolve({ data: { response: [result], errors: [] } });
+      }
       const season = options.params.season;
       if (season === currentYear) {
         activeSeasonRequests += 1;
@@ -240,24 +245,24 @@ const runInitialBatch = async () => {
   await waitFor(() => expect(run).not.toBeDisabled());
   fireEvent.click(run);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Predictions' })).not.toBeDisabled());
-  expect(activeSeasonRequests).toBe(1);
+  expect(activeSeasonRequests).toBe(0);
   expect(readPaperRecord().selections[0].settled).toBeUndefined();
   await awaitHighlightsSettled();
   return screen.getByRole('button', { name: 'Generate Predictions' });
 };
 
-it('refreshes the active season through both caches and settles the latest result', async () => {
+it('reads stored forecasts and settles only the tracked match without refetching seasons or standings', async () => {
   const run = await runInitialBatch();
   expect((await readPredictionsCache()).items.length).toBeGreaterThan(0);
   expect(localStorage.getItem('leaguePredictions_v3')).toBeNull();
   resultFinished = true;
   fireEvent.click(run);
   await waitFor(() => expect(readPaperRecord().selections[0].settled?.won).toBe(true));
-  expect(activeSeasonRequests).toBe(2);
-  const requestedSeasons = get.mock.calls.filter(([endpoint]) => endpoint === '/fixtures/')
-    .map(([, options]) => options.params.season);
-  expect(requestedSeasons.filter((season) => season === currentYear - 1)).toHaveLength(1);
-  expect(requestedSeasons.filter((season) => season === currentYear - 2)).toHaveLength(1);
+  expect(activeSeasonRequests).toBe(0);
+  expect(get.mock.calls.filter(([endpoint]) => endpoint === '/fixtures/').every(([, options]) => options.params.ids === '900')).toBe(true);
+  expect(get.mock.calls.some(([endpoint]) => endpoint === '/standings/')).toBe(false);
+  expect(get.mock.calls.filter(([endpoint]) => endpoint === '/predictions/').every(([, options]) =>
+    options.params.prepare === 'cached' && options.params.from && options.params.to)).toBe(true);
   expect(readPaperRecord().selections[0].settled?.profit).toBe(1);
 });
 
@@ -265,7 +270,7 @@ it('reports a failed explicit refresh without inventing a settled result', async
   const run = await runInitialBatch();
   failRefresh = true;
   fireEvent.click(run);
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Fixture refresh unavailable'));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Forecast service unavailable'));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Predictions' })).not.toBeDisabled());
   expect(readPaperRecord().selections[0].settled).toBeUndefined();
 });
@@ -750,7 +755,7 @@ it('shows progress while a request is pending and removes the loader when predic
   const pending = new Promise<void>(resolve => { release = resolve; });
   get.mockImplementation(async (endpoint, options) => {
     if (endpoint === '/predictions/workspace/') return workspaceResponse(options?.params);
-    if (endpoint === '/fixtures/' && options.params.season === currentYear) await pending;
+    if (endpoint === '/predictions/' && options.params.season === currentYear) await pending;
     return implementation(endpoint, options);
   });
   await renderPredictionDesk();
@@ -758,7 +763,7 @@ it('shows progress while a request is pending and removes the loader when predic
   await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Predictions' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Generate Predictions' }));
   expect(screen.getByRole('region', { name: 'Prediction loading' })).toBeInTheDocument();
-  expect(screen.getByRole('status', { name: 'Prediction progress' })).toHaveTextContent('Loading match data and published probabilities');
+  expect(screen.getByRole('status', { name: 'Prediction progress' })).toHaveTextContent('Checking stored forecasts and preparing missing matches');
   expect(screen.getByRole('button', { name: 'Preparing forecasts…' })).toBeDisabled();
   expect(screen.queryByText('Predictions ready.')).not.toBeInTheDocument();
   await act(async () => { release(); });
@@ -793,7 +798,7 @@ it('keeps existing forecasts visible while refreshing and clears the loader afte
   expect(screen.getAllByText('2–5 total goals').length).toBeGreaterThan(0);
   await screen.findByRole('button', { name: 'Generate Predictions' });
   expect(screen.queryByRole('region', { name: 'Prediction loading' })).not.toBeInTheDocument();
-  expect(screen.getByRole('alert')).toHaveTextContent('Fixture refresh unavailable');
+  expect(screen.getByRole('alert')).toHaveTextContent('Forecast service unavailable');
 });
 
 const retryLeagueNames: Record<number, string> = { 39: 'Premier League', 78: 'Bundesliga', 135: 'Serie A', 140: 'La Liga' };
@@ -817,6 +822,16 @@ const setupLeagueRetryApi = () => {
     }
     if (endpoint === '/predictions/') {
       const { league, season } = options.params;
+      const key = `${league}:${season}`;
+      if (blockers.has(key)) await blockers.get(key);
+      if (Array.from(fixtureFailures).some(value => value.startsWith(`${league}:`))) throw new Error(`Network unavailable for ${retryLeagueNames[league]}`);
+      if (standingsFailures.has(league) || payloadFailures.has(key)) {
+        return { data: { response: [], preparation: { status: 'failed', reason: 'ProviderError' } } };
+      }
+      if (fallbackSuccesses.has(key)) {
+        if (options.params.prepare !== 'cached') fallbackSuccesses.delete(key);
+        return { data: { response: [], preparation: { status: 'waiting', reason: 'pipeline_busy' } } };
+      }
       if (season !== currentYear) return { data: { response: [], errors: [], results: 0 } };
       const now = Date.now();
       const base = makeApiFixture(league * 1_000_000 + 99_999, now + 3_600_000, season, false);
@@ -835,6 +850,7 @@ const setupLeagueRetryApi = () => {
     }
     const { league, season } = options.params;
     if (endpoint === '/fixtures/') {
+      if (options.params.ids) return { data: { response: [], errors: [] } };
       const key = `${league}:${season}`;
       if (blockers.has(key)) await blockers.get(key);
       if (fixtureFailures.has(key) || fallbackSuccesses.has(key) && !options.params.from) throw new Error(`Network unavailable for ${retryLeagueNames[league]}`);
@@ -937,7 +953,7 @@ it('consolidates separate league batches and restores the complete fixture and b
   expect(screen.getAllByRole('button', { name: /Premier League/ })[0]).toHaveTextContent('Already predicted');
 });
 
-it('keeps single-league results and suggestions during a slow second save, then analyses the consolidated forecasts once', async () => {
+it('shows the available second league during a slow save and analyses the consolidated forecasts once', async () => {
   setupLeagueRetryApi();
   const read = get.getMockImplementation();
   if (!read) throw new Error('Missing API fixture mock.');
@@ -979,7 +995,7 @@ it('keeps single-league results and suggestions during a slow second save, then 
   fireEvent.click(screen.getByRole('button', { name: 'Generate Predictions' }));
   await waitFor(() => expect(post.mock.calls.some(([path]) => path === '/predictions/workspace/')).toBe(true));
   expect(screen.getByRole('region', { name: 'Prediction loading' })).toHaveTextContent('Your previous forecasts remain below');
-  expect(screen.getByText(/All forecasts and market details/)).toHaveTextContent('1 fixture');
+  expect(screen.getByText(/All forecasts and market details/)).toHaveTextContent('2 fixtures');
   expect(shortlist.getAllByRole('listitem')).toHaveLength(1);
   expect(shortlist.getByText(/Updating the suggested list/)).toBeInTheDocument();
   expect(post.mock.calls.filter(([path]) => path.endsWith('/highlights/') || path.endsWith('/bet-list/'))).toHaveLength(0);
@@ -1066,7 +1082,7 @@ it('retries only a failed league and season, preserves successful forecasts, and
   fireEvent.click(screen.getByRole('button', { name: 'Retry Bundesliga', exact: true }));
   await screen.findByRole('button', { name: 'Generate Predictions' });
   await awaitHighlightsSettled();
-  let fixtureRequests = get.mock.calls.slice(before).filter(([endpoint]) => endpoint === '/fixtures/');
+  let fixtureRequests = get.mock.calls.slice(before).filter(([endpoint]) => endpoint === '/predictions/');
   expect(fixtureRequests).toHaveLength(1);
   expect(fixtureRequests[0][1].params).toMatchObject({ league: 78, season: currentYear });
   expect(screen.queryByRole('button', { name: 'Retry Bundesliga', exact: true })).not.toBeInTheDocument();
@@ -1078,9 +1094,9 @@ it('retries only a failed league and season, preserves successful forecasts, and
   fireEvent.click(screen.getByRole('button', { name: 'Retry La Liga', exact: true }));
   await screen.findByRole('button', { name: 'Generate Predictions' });
   await awaitHighlightsSettled();
-  fixtureRequests = get.mock.calls.slice(before).filter(([endpoint]) => endpoint === '/fixtures/');
+  fixtureRequests = get.mock.calls.slice(before).filter(([endpoint]) => endpoint === '/predictions/');
   expect(fixtureRequests).toHaveLength(1);
-  expect(fixtureRequests[0][1].params).toMatchObject({ league: 140, season: currentYear - 1 });
+  expect(fixtureRequests[0][1].params).toMatchObject({ league: 140, season: currentYear });
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
@@ -1101,7 +1117,7 @@ it('retries all failed leagues, disables duplicate retries, and keeps a failure 
   expect(get.mock.calls.length).toBe(pendingCalls);
   await act(async () => { release(); });
   await screen.findByRole('button', { name: 'Generate Predictions' });
-  const fixtureRequests = get.mock.calls.slice(before).filter(([endpoint]) => endpoint === '/fixtures/');
+  const fixtureRequests = get.mock.calls.slice(before).filter(([endpoint]) => endpoint === '/predictions/');
   expect(new Set(fixtureRequests.map(([, options]) => options.params.league))).toEqual(new Set([78, 140]));
   expect(fixtureRequests.every(([, options]) => options.params.season === currentYear)).toBe(true);
   expect(screen.queryByRole('button', { name: 'Retry Bundesliga', exact: true })).not.toBeInTheDocument();
@@ -1109,7 +1125,7 @@ it('retries all failed leagues, disables duplicate retries, and keeps a failure 
   expect(screen.getByRole('alert')).toHaveTextContent('Network unavailable for La Liga');
 });
 
-it('handles a standings provider error per league and retries standings without refetching any fixtures', async () => {
+it('retries a failed backend phase for only the affected league', async () => {
   const api = setupLeagueRetryApi();
   api.standingsFailures.add(78);
   // Older app versions could cache provider errors; those must not count as a healthy hit.
@@ -1117,26 +1133,56 @@ it('handles a standings provider error per league and retries standings without 
     leagueId: 78, season: currentYear, ts: Date.now(), data: { response: [], errors: ['Old provider failure'] },
   }] }));
   await runRetryBatch();
-  expect(screen.getByRole('alert')).toHaveTextContent('Standings unavailable from provider');
+  expect(screen.getByRole('alert')).toHaveTextContent('Some match forecasts could not be prepared');
   expect(document.getElementById('forecast-content-39099999')).toBeInTheDocument();
   api.standingsFailures.delete(78);
   const before = get.mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Retry Bundesliga', exact: true }));
   await screen.findByRole('button', { name: 'Generate Predictions' });
   const requests = get.mock.calls.slice(before);
-  expect(requests.filter(([endpoint]) => endpoint === '/fixtures/')).toHaveLength(0);
-  const standings = requests.filter(([endpoint]) => endpoint === '/standings/');
-  expect(standings).toHaveLength(1);
-  expect(standings[0][1].params.league).toBe(78);
+  const predictionCalls = requests.filter(([endpoint]) => endpoint === '/predictions/');
+  expect(predictionCalls).toHaveLength(1);
+  expect(predictionCalls[0][1].params.league).toBe(78);
+  expect(requests.some(([endpoint]) => endpoint === '/standings/')).toBe(false);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-it('does not report a league failure when the automatic ranged fallback succeeds', async () => {
+it('automatically retries only a league waiting for preparation', async () => {
   const api = setupLeagueRetryApi();
   api.fallbackSuccesses.add(`78:${currentYear}`);
   await runRetryBatch();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(get.mock.calls.filter(([endpoint, options]) => endpoint === '/fixtures/' && options.params.league === 78 && options.params.season === currentYear)).toHaveLength(2);
+  expect(get.mock.calls.filter(([endpoint, options]) => endpoint === '/predictions/' && options.params.league === 78 && options.params.season === currentYear)
+    .map(([, options]) => options.params.prepare)).toEqual(['cached', 'true', 'true']);
+});
+
+it('shows ready leagues while preparing missing leagues one at a time', async () => {
+  setupLeagueRetryApi();
+  const originalGet = get.getMockImplementation();
+  if (!originalGet) throw new Error('Missing forecast mock');
+  const preparationOrder: number[] = [];
+  let release: () => void = () => undefined;
+  const firstLeague = new Promise<void>(resolve => { release = resolve; });
+  get.mockImplementation(async (endpoint, options) => {
+    if (endpoint === '/predictions/' && options.params.league !== 39) {
+      if (options.params.prepare === 'cached') {
+        return { data: { response: [], preparation: { status: 'waiting', reason: 'preparation_needed' } } };
+      }
+      preparationOrder.push(options.params.league);
+      if (preparationOrder.length === 1) await firstLeague;
+    }
+    return originalGet(endpoint, options);
+  });
+  await renderPredictionDesk();
+  for (const id of [39, 78, 140]) fireEvent.click(screen.getByRole('button', { name: new RegExp(retryLeagueNames[id]) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Generate Predictions' }));
+  await waitFor(() => expect(preparationOrder).toEqual([78]));
+  expect(screen.getByText(/All forecasts and market details/)).toHaveTextContent('1 fixture');
+  expect(screen.getByRole('list', { name: 'League progress' })).toHaveTextContent('Stored forecasts ready');
+  await act(async () => { release(); });
+  expect(await screen.findByText('Predictions ready.')).toBeVisible();
+  expect(preparationOrder).toEqual([78, 140]);
+  expect(screen.getByText(/All forecasts and market details/)).toHaveTextContent('3 fixtures');
 });
 
 it('offers retries for an entirely failed fixture batch even after clearing the league selection', async () => {
@@ -1144,7 +1190,7 @@ it('offers retries for an entirely failed fixture batch even after clearing the 
   [39, 78, 140].forEach(id => api.payloadFailures.add(`${id}:${currentYear}`));
   await runRetryBatch();
   expect(screen.getByText(/All forecasts and market details/)).toHaveTextContent('0 fixtures');
-  expect(screen.getByRole('alert')).toHaveTextContent('Provider access temporarily unavailable');
+  expect(screen.getByRole('alert')).toHaveTextContent('Some match forecasts could not be prepared');
   fireEvent.click(screen.getByRole('button', { name: 'Clear selected leagues' }));
   api.payloadFailures.delete(`78:${currentYear}`);
   fireEvent.click(screen.getByRole('button', { name: 'Retry Bundesliga', exact: true }));
