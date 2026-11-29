@@ -3,16 +3,17 @@ import { FORECAST_HIGHLIGHTS, FORECAST_FAMILIES, ForecastFamily, ForecastId, For
 import { FixturePrediction, MarketValue } from './types';
 import { isStale } from './odds';
 
-// Core/mainstream markets (1X2, BTTS, over 2.5) are preferred over narrower markets
-// (ranges, DNB, double chance, etc.) when both qualify for the same match, including
-// when the core market qualifies via combined thresholds (see DERIVED_SUPPORT /
-// MARKET_IMPLICATIONS) rather than its own percentage.
-const CORE_FORECAST_IDS = new Set<ForecastId>(['home_win', 'draw', 'away_win', 'btts_yes', 'over_2_5']);
+// List ranking starts after the existing forecast eligibility checks.
+const PRIMARY_FORECAST_IDS = new Set<ForecastId>(['home_win', 'away_win', 'btts_yes', 'over_2_5']);
+const SECONDARY_FORECAST_IDS = new Set<ForecastId>([
+  'over_1_5', 'home_over_0_5', 'away_over_0_5', 'home_or_draw', 'away_or_draw', 'home_over_1_5', 'away_over_1_5',
+]);
 // Draw-no-bet is a valid forecast market but is never offered as a betlist pick.
 // When DNB would otherwise be the strongest option for a match, another qualifying
 // market is used instead.
 const EXCLUDED_FROM_BET_LIST = new Set<ForecastId>(['home_dnb', 'away_dnb']);
-const priorityTier = (id: ForecastId) => CORE_FORECAST_IDS.has(id) ? 0 : 1;
+const priorityTier = (id: ForecastId) =>
+  PRIMARY_FORECAST_IDS.has(id) ? 1 : SECONDARY_FORECAST_IDS.has(id) ? 2 : 3;
 
 export const DEFAULT_BET_LIST_SIZE = 5;
 export type ForecastPriceStatus = 'checked' | 'unqualified' | 'stale' | 'unpriced';
@@ -89,11 +90,14 @@ export const buildForecastBetList = (
   const count = Number.isFinite(limit) ? Math.min(Math.max(0, Math.floor(limit)), bestByFixture.size) : 0;
   const selectedMatches = Array.from(bestByFixture.values()).slice(0, count);
   if (!diversify || count <= 1) return selectedMatches;
-  // Fill the requested list from the strongest eligible matches first. Variety
-  // changes only their qualifying options, never drops a repeat-only match or
-  // swaps it for a weaker match merely to introduce another market type.
-  const selectedIds = new Set(selectedMatches.map(candidate => candidate.prediction.fixture.fixture.id));
-  return diversifyCandidates(candidates.filter(candidate => selectedIds.has(candidate.prediction.fixture.fixture.id)), count).map(candidate => {
+  // Keep the selected fixtures and give the variety solver access to every
+  // qualifying alternative in each fixture's highest available priority tier.
+  const selectedTiers = new Map(selectedMatches.map(candidate => [
+    candidate.prediction.fixture.fixture.id, priorityTier(candidate.forecastId),
+  ]));
+  const alternatives = candidates.filter(candidate =>
+    selectedTiers.get(candidate.prediction.fixture.fixture.id) === priorityTier(candidate.forecastId));
+  return diversifyCandidates(alternatives, count).map(candidate => {
     const strongest = bestByFixture.get(candidate.prediction.fixture.fixture.id);
     return strongest && strongest.forecastId !== candidate.forecastId ? {
       ...candidate, diversityAlternative: { label: strongest.preference.label, probability: strongest.probability },

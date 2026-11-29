@@ -8,12 +8,12 @@ test.each<[MarketId, number]>([['home_win', .6], ['away_win', .6], ['home_over_0
   expect(buildForecastBetList([makeForecastBetPrediction({ now, markets: { [marketId]: threshold } })], now)[0].forecastId).toBe(marketId);
 });
 
-test('compares relative surplus instead of simply choosing the highest raw probability', () => {
-  const prediction = makeForecastBetPrediction({ now, markets: { home_win: .8, home_or_draw: .85, away_win: .65 } });
+test('uses relative surplus to rank markets in the same tier', () => {
+  const prediction = makeForecastBetPrediction({ now, markets: { home_over_0_5: .89, over_1_5: .88 } });
   const list = buildForecastBetList([prediction], now);
   expect(list).toHaveLength(1);
-  expect(list[0].forecastId).toBe('home_win');
-  expect(list[0].relativeSurplus).toBeCloseTo(.5);
+  expect(list[0].forecastId).toBe('over_1_5');
+  expect(list[0].relativeSurplus).toBeCloseTo(.4);
 });
 
 test('excludes started, finished and postponed matches while keeping threshold qualifiers with limited history', () => {
@@ -109,10 +109,17 @@ test('diversifies across qualifying market families while keeping one outcome pe
 });
 
 test('spreads individual options evenly when only one market family qualifies', () => {
-  const predictions = [1, 2, 3, 4].map(id => makeForecastBetPrediction({ now, id, markets: { over_1_5: .9, under_3_5: .85 } }));
+  const predictions = [1, 2, 3, 4].map(id => makeForecastBetPrediction({ now, id, markets: { home_over_0_5: .95, away_over_0_5: .85 } }));
   const list = buildForecastBetList(predictions, now);
-  expect(list.filter(entry => entry.forecastId === 'over_1_5')).toHaveLength(2);
-  expect(list.filter(entry => entry.forecastId === 'under_3_5')).toHaveLength(2);
+  expect(list.filter(entry => entry.forecastId === 'home_over_0_5')).toHaveLength(2);
+  expect(list.filter(entry => entry.forecastId === 'away_over_0_5')).toHaveLength(2);
+});
+
+test('preserves repeated higher-tier selections when variety is available only in a lower tier', () => {
+  const predictions = [1, 2, 3].map(id => makeForecastBetPrediction({
+    now, id, markets: { home_win: .61, home_over_0_5: .95, over_1_5: .92, draw: .8 },
+  }));
+  expect(buildForecastBetList(predictions, now).map(entry => entry.forecastId)).toEqual(Array(3).fill('home_win'));
 });
 
 test('does not force variety with below-threshold alternatives or discard qualifying repeat-only matches', () => {
@@ -141,7 +148,7 @@ test('keeps the strongest selected matches instead of replacing one just to intr
 
 test('does not count identical 0–3 and under-3.5 outcomes as artificial variety', () => {
   const predictions = [1, 2, 3].map(id => {
-    const prediction = makeForecastBetPrediction({ now, id, markets: { under_3_5: .9, over_1_5: .81 } });
+    const prediction = makeForecastBetPrediction({ now, id, markets: { under_3_5: .9, under_2_5: .81 } });
     prediction.probabilities.baseScorelines = [
       { home: 0, away: 0, probability: .6 }, { home: 0, away: 1, probability: .3 }, { home: 7, away: 0, probability: .1 },
     ];
@@ -150,7 +157,7 @@ test('does not count identical 0–3 and under-3.5 outcomes as artificial variet
   const list = buildForecastBetList(predictions, now);
   expect(list).toHaveLength(3);
   expect(new Set(list.map(entry => entry.forecastId)).size).toBe(2);
-  expect(list.some(entry => entry.forecastId === 'over_1_5')).toBe(true);
+  expect(list.some(entry => entry.forecastId === 'under_2_5')).toBe(true);
 });
 
 test('supports strongest-only selection and is deterministic across input order and repeated calls', () => {
@@ -221,10 +228,24 @@ test('derives BTTS and over 2.5 qualification from component markets independent
   expect(buildForecastBetList([ownThreshold], now)[0].impliedBy).toBeUndefined();
 });
 
-test('prefers core markets (home/draw/away, BTTS, over 2.5) over narrower markets when both qualify', () => {
-  // home_or_draw has much higher relative surplus but is not a core market; over_2_5 wins on tier.
-  const prediction = makeForecastBetPrediction({ now, markets: { over_2_5: .76, home_or_draw: .95 } });
-  const list = buildForecastBetList([prediction], now);
-  expect(list).toHaveLength(1);
-  expect(list[0].forecastId).toBe('over_2_5');
+test('ranks fixtures by their best eligible tier and uses the lower tiers to fill open places', () => {
+  const predictions = [
+    makeForecastBetPrediction({ now, id: 1, markets: { draw: .75 } }),
+    makeForecastBetPrediction({ now, id: 2, markets: { home_over_0_5: .83, draw: .75 } }),
+    makeForecastBetPrediction({ now, id: 3, markets: { over_2_5: .76, over_1_5: .93, home_or_draw: .95 } }),
+  ];
+  expect(buildForecastBetList(predictions, now, { limit: 2 }).map(entry => entry.key)).toEqual(['3:over_2_5', '2:home_over_0_5']);
+  expect(buildForecastBetList(predictions, now).map(entry => entry.key)).toEqual(['3:over_2_5', '2:home_over_0_5', '1:draw']);
+});
+
+test.each(['home', 'away'] as const)('ranks %s double chance and team total above Tier 3 markets', side => {
+  const doubleChance = makeForecastBetPrediction({ now, markets: { [`${side}_or_draw`]: .81, draw: .9 } });
+  expect(buildForecastBetList([doubleChance], now)[0].forecastId).toBe(`${side}_or_draw`);
+
+  const teamTotal = makeForecastBetPrediction({ now, markets: { [`${side}_over_0_5`]: .82, draw: .9 } });
+  teamTotal.probabilities.baseScorelines = [
+    { home: side === 'home' ? 2 : 0, away: side === 'away' ? 2 : 0, probability: .71 },
+    { home: 0, away: 0, probability: .29 },
+  ];
+  expect(buildForecastBetList([teamTotal], now)[0].forecastId).toBe(`${side}_over_1_5`);
 });
