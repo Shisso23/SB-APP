@@ -26,7 +26,7 @@ export const FORECAST_HIGHLIGHTS = {
   away_win: { label: MARKET_LABELS.away_win, suggest: .60, meaning: 'Away wins in regular time.', source: 'user-specified' as const },
   home_over_0_5: { label: MARKET_LABELS.home_over_0_5, suggest: .82, meaning: 'Home scores at least 1; no push.', source: 'user-specified' as const },
   away_over_0_5: { label: MARKET_LABELS.away_over_0_5, suggest: .82, meaning: 'Away scores at least 1; no push.', source: 'user-specified' as const },
-  btts_yes: { label: MARKET_LABELS.btts_yes, suggest: .72, meaning: 'Both teams score at least 1; no push.', source: 'user-specified' as const },
+  btts_yes: { label: MARKET_LABELS.btts_yes, suggest: .71, meaning: 'Both teams score at least 1; no push.', source: 'user-specified' as const },
   over_1_5: preference(MARKET_LABELS.over_1_5, .80, .90, '2 goals or more means at least 2 total goals; no push.'),
   under_1_5: preference(MARKET_LABELS.under_1_5, .65, .80, '0–1 total goals; no push.'),
   over_2_5: preference(MARKET_LABELS.over_2_5, .75, .85, 'At least 3 total goals; no push. Not an Asian over 3 line.'),

@@ -20,10 +20,10 @@ test('rerenders from current forecast probabilities with inclusive boundaries', 
   expect(container).toBeEmptyDOMElement();
 });
 
-test('BTTS prominence increases with probability above 72%', () => {
-  const { rerender, container } = render(<ForecastHighlight probability={.72} preference={FORECAST_HIGHLIGHTS.btts_yes} progressive />);
+test('BTTS prominence increases with probability above 71%', () => {
+  const { rerender, container } = render(<ForecastHighlight probability={.71} preference={FORECAST_HIGHLIGHTS.btts_yes} progressive />);
   const initial = Number((container.firstChild as HTMLElement).style.fontWeight);
   rerender(<ForecastHighlight probability={.90} preference={FORECAST_HIGHLIGHTS.btts_yes} progressive />);
   expect(Number((container.firstChild as HTMLElement).style.fontWeight)).toBeGreaterThan(initial);
-  expect(screen.getByText(/meets the 72% suggestion threshold/i)).toBeInTheDocument();
+  expect(screen.getByText(/meets the 71% suggestion threshold/i)).toBeInTheDocument();
 });

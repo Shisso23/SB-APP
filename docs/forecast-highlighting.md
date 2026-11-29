@@ -11,7 +11,7 @@ The inventory is 17 statistical markets (`SUPPORTED_MARKETS`) and 17 active lega
 | Away win | 60% | — | User |
 | Home scores 1+ | 82% | — | User |
 | Away scores 1+ | 82% | — | User |
-| BTTS Yes | 72% | Continuous prominence above 72% | User |
+| BTTS Yes | 71% | Continuous prominence above 71% | User |
 | Over 1.5 / 2 goals or more | 80% | 90% | Initial preference |
 | Under 1.5 | 65% | 80% | Initial preference |
 | Over 2.5 | 75% | 85% | Initial preference |
@@ -32,7 +32,7 @@ The inventory is 17 statistical markets (`SUPPORTED_MARKETS`) and 17 active lega
 | Away 1–2 | 60% | 75% | Initial preference |
 | Away 2–3 | 55% | 70% | Initial preference |
 
-The user’s home/away win thresholds (60%, without a separate stronger tier), team-to-score thresholds (82%), BTTS Yes threshold (72%) and selective over-3.5 threshold (70%) anchor the suggested preferences. Over 2.5 starts at 75%, and the broader over 1.5 at 80%. Double chance and under 3.5 / total 0–3 also start at 80% because they cover broad outcomes. DNB starts at 70% since its probability excludes refunded draws. BTTS Yes retains the user’s 72% threshold; BTTS No is hidden.
+The user’s home/away win thresholds (60%, without a separate stronger tier), team-to-score thresholds (82%), BTTS Yes threshold (71%) and selective over-3.5 threshold (70%) anchor the suggested preferences. Over 2.5 starts at 75%, and the broader over 1.5 at 80%. Double chance and under 3.5 / total 0–3 also start at 80% because they cover broad outcomes. DNB starts at 70% since its probability excludes refunded draws. BTTS Yes retains the user’s 71% threshold; BTTS No is hidden.
 
 Goal ranges 2–5 and 3–6 start at 78% and 72% respectively, reflecting their relative coverage at ordinary scoring levels without asserting a mathematical ordering between those overlapping events. Two-exact-goal team ranges use 55–60% because they are narrower; their stronger tiers are 70–75%. Draw uses 45%/60%, reflecting a single, typically less probable outcome in a three-outcome market. The 65% under-1.5 cutoff makes a low-total suggestion selective while broader under-2.5 requires 72%. Stronger tiers add visual emphasis at higher probabilities. Home/away variants now use the same percentages rather than assume different tolerances. These are judgment-based starting preferences, not fitted thresholds, recommendations to stake money, or performance claims.
 
@@ -48,7 +48,7 @@ Legacy rules return boolean match flags. No percentage is inferred from a legacy
 
 ## Presentation and verification
 
-The entire forecasts section is first and open by default. Its fixture cards, grid styling, fixture modal, and existing controls remain. The same probability grid now includes the remaining supported outcomes. The old global and per-fixture model-pick/ranking/explanation blocks are removed. Odds capture remains in forecast cards. Explicitly saved user picks remain available in a separate “My saved picks” section when nonempty; paper records and settlement continue internally. Clear predictions is directly accessible in the primary forecast view. Threshold badges never add a selection. Each qualifying badge names its market, percentage and threshold; BTTS prominence increases continuously above 72%. A fixture with no qualifying forecasts displays an empty suggestion state without lowering thresholds.
+The entire forecasts section is first and open by default. Its fixture cards, grid styling, fixture modal, and existing controls remain. The same probability grid now includes the remaining supported outcomes. The old global and per-fixture model-pick/ranking/explanation blocks are removed. Odds capture remains in forecast cards. Explicitly saved user picks remain available in a separate “My saved picks” section when nonempty; paper records and settlement continue internally. Clear predictions is directly accessible in the primary forecast view. Threshold badges never add a selection. Each qualifying badge names its market, percentage and threshold; BTTS prominence increases continuously above 71%. A fixture with no qualifying forecasts displays an empty suggestion state without lowering thresholds.
 
 Focused tests cover every market's exact boundaries, preserved user values, independent engine cutoffs, full-grid summation and inclusive ranges, existing double chance, DNB interpretation, invalid/missing data, progressive BTTS emphasis, empty suggestions, section order, removal of the old model-pick blocks, and model/date-filter updates. Golden regression expectations continue to compare all original forecast values and selected markets; the newly exposed grid is checked separately.
 

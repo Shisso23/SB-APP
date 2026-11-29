@@ -3,7 +3,7 @@ import { makeForecastBetPrediction } from '../test-support/forecast-bet-builders
 import { MarketId } from '../types';
 const now = Date.UTC(2026, 10, 7, 10);
 
-test.each<[MarketId, number]>([['home_win', .6], ['away_win', .6], ['home_over_0_5', .82], ['away_over_0_5', .82], ['btts_yes', .72], ['over_3_5', .7]])('%s enters only at its inclusive user threshold', (marketId, threshold) => {
+test.each<[MarketId, number]>([['home_win', .6], ['away_win', .6], ['home_over_0_5', .82], ['away_over_0_5', .82], ['btts_yes', .71], ['over_3_5', .7]])('%s enters only at its inclusive user threshold', (marketId, threshold) => {
   expect(buildForecastBetList([makeForecastBetPrediction({ now, markets: { [marketId]: threshold - .001 } })], now)).toHaveLength(0);
   expect(buildForecastBetList([makeForecastBetPrediction({ now, markets: { [marketId]: threshold } })], now)[0].forecastId).toBe(marketId);
 });
@@ -123,7 +123,7 @@ test('preserves repeated higher-tier selections when variety is available only i
 });
 
 test('does not force variety with below-threshold alternatives or discard qualifying repeat-only matches', () => {
-  const predictions = [1, 2, 3].map(id => makeForecastBetPrediction({ now, id, markets: { home_over_0_5: .9, btts_yes: .7199, over_3_5: .6999 } }));
+  const predictions = [1, 2, 3].map(id => makeForecastBetPrediction({ now, id, markets: { home_over_0_5: .9, btts_yes: .7099, over_3_5: .6999 } }));
   const list = buildForecastBetList(predictions, now);
   expect(list).toHaveLength(3);
   expect(list.every(entry => entry.forecastId === 'home_over_0_5')).toBe(true);
@@ -172,7 +172,7 @@ test('supports strongest-only selection and is deterministic across input order 
 
 
 test('fills a requested ten-match list even when every match only qualifies for the same option', () => {
-  const predictions = Array.from({ length: 12 }, (_, index) => makeForecastBetPrediction({ now, id: index + 1, markets: { home_win: .8, btts_yes: .7199 } }));
+  const predictions = Array.from({ length: 12 }, (_, index) => makeForecastBetPrediction({ now, id: index + 1, markets: { home_win: .8, btts_yes: .7099 } }));
   const list = buildForecastBetList(predictions, now, { limit: 10 });
   expect(list).toHaveLength(10);
   expect(new Set(list.map(entry => entry.prediction.fixture.fixture.id)).size).toBe(10);
@@ -192,7 +192,7 @@ test('uses qualifying alternatives within ten selected matches and repeats for m
 });
 
 test('an implied core market wins the match slot over the narrower markets that imply it', () => {
-  // BTTS misses its own 72% threshold but both scoring markets independently clear
+  // BTTS misses its own 71% threshold but both scoring markets independently clear
   // theirs, so BTTS is implied and, as a core market, is preferred as the match pick,
   // clearly flagged with the markets that implied it.
   const prediction = makeForecastBetPrediction({ now, markets: { home_over_0_5: .9, away_over_0_5: .9, btts_yes: .5 } });
@@ -211,7 +211,7 @@ test('does not invent matches or lower thresholds when fewer than ten matches qu
 
 test('derives BTTS and over 2.5 qualification from component markets independently clearing their own thresholds', () => {
   // The implied core market wins the match slot (core tier), carrying impliedBy.
-  const btts = makeForecastBetPrediction({ now, markets: { home_over_0_5: .82, away_over_0_5: .82, btts_yes: .71 } });
+  const btts = makeForecastBetPrediction({ now, markets: { home_over_0_5: .82, away_over_0_5: .82, btts_yes: .7099 } });
   expect(buildForecastBetList([btts], now)).toEqual(expect.arrayContaining([expect.objectContaining({ forecastId: 'btts_yes', impliedBy: ['home_over_0_5', 'away_over_0_5'] })]));
 
   // home_over_1_5 is a base-grid range (home scores 2+), so its own threshold is cleared via the grid.
@@ -220,7 +220,7 @@ test('derives BTTS and over 2.5 qualification from component markets independent
   expect(buildForecastBetList([over25], now).some(entry => entry.forecastId === 'over_2_5' && entry.impliedBy)).toBe(true);
 
   // Does not derive when only one side of the support group clears its own threshold.
-  const incomplete = makeForecastBetPrediction({ now, markets: { home_over_0_5: .82, btts_yes: .71 } });
+  const incomplete = makeForecastBetPrediction({ now, markets: { home_over_0_5: .82, btts_yes: .7099 } });
   expect(buildForecastBetList([incomplete], now).some(entry => entry.forecastId === 'btts_yes')).toBe(false);
 
   // Never marks a market that already clears its own threshold as implied.

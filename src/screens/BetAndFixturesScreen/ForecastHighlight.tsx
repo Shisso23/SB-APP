@@ -35,7 +35,7 @@ export const ForecastHighlight: React.FC<{
   if (!isValidProbability(probability) || level === 'none') return null;
   const strong = level === 'strong';
   const threshold = strong && typeof preference.strong === 'number' ? preference.strong : preference.suggest;
-  // BTTS prominence rises continuously above the requested 72%, without inventing
+  // BTTS prominence rises continuously above the requested 71%, without inventing
   // another user cutoff. Text retains the exact unrounded threshold comparison.
   const prominence = progressive ? Math.max(0, Math.min(1, (probability - preference.suggest) / (1 - preference.suggest))) : 0;
   return <div data-highlight={level} className={`mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md border px-2 py-1.5 text-xs leading-relaxed ${strong ? 'border-emerald-300/60 bg-emerald-500/15 text-emerald-100' : 'border-cyan-400/40 bg-cyan-500/10 text-cyan-100'}`}

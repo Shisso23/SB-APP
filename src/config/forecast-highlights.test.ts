@@ -40,7 +40,7 @@ test('preserves user values without changing engine pick thresholds', () => {
   expect(FORECAST_HIGHLIGHTS.away_win).not.toHaveProperty('strong');
   expect(FORECAST_HIGHLIGHTS.home_over_0_5.suggest).toBe(.82);
   expect(FORECAST_HIGHLIGHTS.away_over_0_5.suggest).toBe(.82);
-  expect(FORECAST_HIGHLIGHTS.btts_yes.suggest).toBe(.72);
+  expect(FORECAST_HIGHLIGHTS.btts_yes.suggest).toBe(.71);
   expect(FORECAST_HIGHLIGHTS.over_3_5.suggest).toBe(.70);
   expect(DEFAULT_PREDICTION_CONFIG.selection.perMarket.home_win?.minProbability).toBe(.5);
   expect(DEFAULT_PREDICTION_CONFIG.selection.perMarket.over_3_5?.minProbability).toBe(.42);
@@ -72,7 +72,7 @@ test('BTTS qualifies via both teams independently passing their own over-0.5 thr
   const p = marketsPrediction([
     { marketId: 'home_over_0_5', modelProbability: .9 },
     { marketId: 'away_over_0_5', modelProbability: .9 },
-    { marketId: 'btts_yes', modelProbability: .5 }, // below its own .72 threshold
+    { marketId: 'btts_yes', modelProbability: .5 }, // below its own .71 threshold
   ]);
   expect(impliedHighlightResult(p, 'btts_yes')).toEqual({ level: 'suggested', impliedBy: ['home_over_0_5', 'away_over_0_5'] });
 });
@@ -130,7 +130,7 @@ test('BTTS No is hidden from forecasts, ranked candidates and leading headlines 
   } as FixturePrediction;
   const visible = visibleForecastPrediction(original);
   expect(FORECAST_HIGHLIGHTS).not.toHaveProperty('btts_no');
-  expect(FORECAST_HIGHLIGHTS.btts_yes.suggest).toBe(.72);
+  expect(FORECAST_HIGHLIGHTS.btts_yes.suggest).toBe(.71);
   expect(visible.markets.map(market => market.marketId)).toEqual(['btts_yes']);
   expect(visible.selections).toEqual([]);
   expect(visible.headline).toBe('');
