@@ -1,58 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 
 import { getMe, isAccessActive } from '../../services/access';
 import type { MeResponse } from '../../services/access/types';
 import { useAuth } from '../../services/auth/AuthProvider';
-import { getOfficialHistory, getOfficialPreview, getOfficialSummary, getOfficialToday } from '../../services/official';
+import { getOfficialHistory, getOfficialHistoryVisibility, getOfficialPreview, getOfficialSummary, getOfficialToday } from '../../services/official';
 import { PredictionArchive, PreviousPicks, PublishedLists, TrackRecord } from './OfficialArchive';
 import { DailyList } from './OfficialDailyList';
 import { FeaturedMatch, ForecastNotes } from './OfficialFeaturedMatch';
 import { control, panel } from './OfficialMatchCard';
-
-type Resource<T> =
-  | { status: 'loading' }
-  | { status: 'error' }
-  | { status: 'ready'; data: T };
-
-function useOfficialResource<T>(request: () => Promise<{ data: T }>, enabled: boolean, key = 0) {
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ key: number; resource: Resource<T> }>();
-  const cache = useRef(new Map<number, T>());
-  const inFlight = useRef(new Map<number, Promise<T>>());
-
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const cached = cache.current.get(key);
-    if (cached !== undefined) {
-      setResult({ key, resource: { status: 'ready', data: cached } });
-      return;
-    }
-    setResult({ key, resource: { status: 'loading' } });
-    let pending = inFlight.current.get(key);
-    if (!pending) {
-      pending = request().then(({ data }) => {
-        // Keep a few recently loaded pages while browsing across tabs.
-        if (cache.current.size >= 5) {
-          const oldest = cache.current.keys().next();
-          if (!oldest.done) cache.current.delete(oldest.value);
-        }
-        cache.current.set(key, data);
-        return data;
-      }).finally(() => { inFlight.current.delete(key); });
-      inFlight.current.set(key, pending);
-    }
-    void pending.then(
-      data => { if (active) setResult({ key, resource: { status: 'ready', data } }); },
-      () => { if (active) setResult({ key, resource: { status: 'error' } }); },
-    );
-    return () => { active = false; };
-  }, [attempt, enabled, key, request]);
-
-  const resource: Resource<T> = result?.key === key ? result.resource : { status: 'loading' };
-  return { resource, retry: () => setAttempt(value => value + 1) };
-}
+import useOfficialResource, { Resource } from './useOfficialResource';
 
 function Feed<T>({ feed, label, children }: {
   feed: { resource: Resource<T>; retry: () => void };
@@ -113,21 +70,29 @@ const tabs = [
   { key: 'today', to: '/history', label: 'Today’s Picks' },
   { key: 'previous', to: '/history?view=past', label: 'Previous Picks' },
   { key: 'predictions', to: '/history?view=predictions', label: 'Prediction History' },
-];
+] as const;
 
 const OfficialHistoryScreen: React.FC = () => {
   const { hash, search } = useLocation();
   const params = new URLSearchParams(search);
   const mode = params.get('view');
   const view = mode === 'past' || mode === 'archive' ? 'previous' : mode === 'predictions' ? 'predictions' : 'today';
+  const visibility = useOfficialResource(getOfficialHistoryVisibility, true);
+  const settings = visibility.resource.status === 'ready' ? visibility.resource.data : undefined;
+  const visible = {
+    today: true,
+    previous: settings?.showPreviousPicks === true,
+    predictions: settings?.showPredictionHistory === true,
+  };
+  const visibleTabs = tabs.filter(tab => visible[tab.key]);
   const pageParam = Number(params.get('page'));
   const page = mode !== 'past' && Number.isSafeInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
   const showToday = view === 'today';
   const requestHistory = useCallback(() => getOfficialHistory(page), [page]);
   const today = useOfficialResource(getOfficialToday, showToday);
   const preview = useOfficialResource(getOfficialPreview, showToday);
-  const history = useOfficialResource(requestHistory, !showToday, page);
-  const summary = useOfficialResource(getOfficialSummary, view === 'predictions');
+  const history = useOfficialResource(requestHistory, !showToday && visible[view], page);
+  const summary = useOfficialResource(getOfficialSummary, view === 'predictions' && visible.predictions);
   const featuredRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -138,6 +103,8 @@ const OfficialHistoryScreen: React.FC = () => {
       document.documentElement.scrollTop = 0;
     }
   }, [hash, mode, page, showToday]);
+
+  if (settings && !visible[view]) return <Navigate to="/history" replace />;
 
   return (
     <main className="min-h-screen bg-[#0d1626] pb-12 text-white">
@@ -151,14 +118,16 @@ const OfficialHistoryScreen: React.FC = () => {
           </p>
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">Results &amp; Daily Picks</h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-            Explore daily football selections, previous predictions and actual match outcomes.
+            {visible.previous || visible.predictions
+              ? 'Explore daily football selections, previous predictions and actual match outcomes.'
+              : 'Explore today’s football selections, predicted probabilities and match outcomes.'}
           </p>
         </header>
 
-        <nav aria-label="Results and picks" className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-700 bg-[#111c2e] p-1.5 sm:gap-2">
-          {tabs.map(tab => (
+        <nav aria-label="Results and picks" className="flex gap-1.5 rounded-xl border border-slate-700 bg-[#111c2e] p-1.5 sm:gap-2">
+          {visibleTabs.map(tab => (
             <Link key={tab.key} to={tab.to} aria-current={view === tab.key ? 'page' : undefined}
-              className={`flex min-h-[48px] items-center justify-center rounded-lg px-1.5 py-2 text-center text-xs font-bold leading-tight sm:text-sm ${view === tab.key
+              className={`flex min-h-[48px] flex-1 items-center justify-center rounded-lg px-1.5 py-2 text-center text-xs font-bold leading-tight sm:text-sm ${view === tab.key
                 ? 'bg-emerald-300 text-slate-900' : 'bg-[#152136] text-slate-200 hover:bg-slate-700'}`}>
               {tab.label}
             </Link>
@@ -166,14 +135,17 @@ const OfficialHistoryScreen: React.FC = () => {
         </nav>
 
         <div className="mt-6 space-y-7">
+          {showToday && visibility.resource.status === 'error' && (
+            <Feed feed={visibility} label="the results sections">{() => null}</Feed>
+          )}
           {showToday ? (
             <>
               <section aria-labelledby="today-heading" className="space-y-4">
                 <h2 id="today-heading" className="text-xl font-bold">Today’s daily selections</h2>
                 <Feed feed={today} label="today’s picks">
-                  {list => <DailyList list={list} emptyAction={
+                  {list => <DailyList list={list} emptyAction={visible.previous && (
                     <Link to="/history?view=past" className="mt-3 inline-flex min-h-[44px] items-center text-sm font-bold text-emerald-200 underline underline-offset-4">Browse previous picks</Link>
-                  } />}
+                  )} />}
                 </Feed>
               </section>
               <div id="featured-match" className="space-y-4" tabIndex={-1} ref={featuredRef}>
@@ -182,6 +154,8 @@ const OfficialHistoryScreen: React.FC = () => {
                 </Feed>
               </div>
             </>
+          ) : !settings ? (
+            <Feed feed={visibility} label="the results sections">{() => null}</Feed>
           ) : (
             <>
               {view === 'predictions' && <Feed feed={summary} label="the track record">{data => <TrackRecord summary={data} />}</Feed>}

@@ -25,6 +25,7 @@ jest.mock('../../services/access', () => ({
 }));
 import type {
   OfficialHistoryResponse,
+  OfficialHistoryVisibility,
   OfficialList,
   OfficialListSummary,
   OfficialPreviewResponse,
@@ -136,12 +137,15 @@ const mockAll = ({
   history = historyOf([publishedList()]),
   summary = summaryOf(),
   preview = previewOf(),
+  visibility = { showPreviousPicks: true, showPredictionHistory: true },
 }: {
   today?: OfficialListSummary;
   history?: OfficialHistoryResponse;
   summary?: OfficialSummaryResponse;
   preview?: OfficialPreviewResponse;
+  visibility?: OfficialHistoryVisibility;
 } = {}) => {
+  mocked.getOfficialHistoryVisibility.mockResolvedValue({ data: visibility } as never);
   mocked.getOfficialToday.mockResolvedValue({ data: today } as never);
   mocked.getOfficialHistory.mockResolvedValue({ data: history } as never);
   mocked.getOfficialSummary.mockResolvedValue({ data: summary } as never);
@@ -154,6 +158,45 @@ beforeEach(() => {
 });
 
 describe('public history screen', () => {
+  it.each([
+    { hidden: 'Previous Picks', shown: 'Prediction History', view: 'archive', showPreviousPicks: false, showPredictionHistory: true },
+    { hidden: 'Prediction History', shown: 'Previous Picks', view: 'predictions', showPreviousPicks: true, showPredictionHistory: false },
+  ])('opens Today’s Picks from a hidden $hidden bookmark', async ({ hidden, shown, view, ...visibility }) => {
+    mockAll({ visibility, today: { businessDate: '2026-03-10', published: false } });
+    renderScreen(`/history?view=${view}&page=2`);
+
+    expect(await screen.findByRole('heading', { name: 'No picks published' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Today’s Picks' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: shown })).toBeVisible();
+    expect(screen.queryByRole('link', { name: hidden, exact: true })).not.toBeInTheDocument();
+    expect(Boolean(screen.queryByRole('link', { name: 'Browse previous picks' }))).toBe(visibility.showPreviousPicks);
+    expect(mocked.getOfficialHistory).not.toHaveBeenCalled();
+    expect(mocked.getOfficialSummary).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('link', { name: shown }));
+    await waitFor(() => expect(mocked.getOfficialHistory).toHaveBeenCalledTimes(1));
+    expect(mocked.getOfficialSummary).toHaveBeenCalledTimes(visibility.showPredictionHistory ? 1 : 0);
+  });
+
+  it('keeps Today’s Picks visible when both archive tabs are hidden', async () => {
+    mockAll({ visibility: { showPreviousPicks: false, showPredictionHistory: false } });
+    renderScreen('/history?view=past');
+    expect(await screen.findByRole('heading', { name: 'Today’s daily selections' })).toBeVisible();
+    expect(within(screen.getByRole('navigation', { name: 'Results and picks' })).getAllByRole('link')).toHaveLength(1);
+    expect(mocked.getOfficialHistory).not.toHaveBeenCalled();
+  });
+
+  it('keeps today available and lets customers retry when visibility cannot be loaded', async () => {
+    mockAll();
+    mocked.getOfficialHistoryVisibility.mockRejectedValueOnce(new Error('temporary failure'));
+    renderScreen();
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not load the results sections');
+    expect(screen.getByRole('heading', { name: 'Today’s daily selections' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Previous Picks' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'Previous Picks' })).toBeVisible();
+  });
+
   it('renders without any authentication call', async () => {
     mockAll();
     renderScreen();

@@ -5,11 +5,12 @@
  * server decides what is public, so nothing here needs to filter or hide
  * premium data — it simply is not returned.
  *
- * All four calls are safe to make before sign-in.
+ * All calls are safe to make before sign-in.
  */
 import { publicGet } from '../api/client';
 import type {
   OfficialHistoryResponse,
+  OfficialHistoryVisibility,
   OfficialListSummary,
   OfficialPreviewResponse,
   OfficialSummaryResponse,
@@ -19,6 +20,9 @@ const base = '/public/official/';
 
 /** Today's published list, or an explicit "nothing was published" response. */
 export const getOfficialToday = () => publicGet<OfficialListSummary>(`${base}today/`);
+
+export const getOfficialHistoryVisibility = () =>
+  publicGet<OfficialHistoryVisibility>(`${base}history-visibility/`);
 
 /**
  * Paginated history.

@@ -161,3 +161,8 @@ export interface OfficialPreviewResponse {
     };
   };
 }
+
+export interface OfficialHistoryVisibility {
+  showPreviousPicks: boolean;
+  showPredictionHistory: boolean;
+}

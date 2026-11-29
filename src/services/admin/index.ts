@@ -9,6 +9,7 @@
  * sign in rather than silently receiving an empty admin page.
  */
 import { apiClient, apiGet } from '../api/client';
+import type { OfficialHistoryVisibility } from '../official/types';
 import type {
   AdminAccessProduct,
   AdminAccessProductsResponse,
@@ -29,6 +30,13 @@ import type {
 } from './types';
 
 const base = '/admin/';
+const historyVisibilityEndpoint = `${base}official/history-visibility/`;
+
+export const getAdminHistoryVisibility = () =>
+  apiGet<OfficialHistoryVisibility>(historyVisibilityEndpoint);
+
+export const saveAdminHistoryVisibility = (changes: Partial<OfficialHistoryVisibility>) =>
+  apiClient.patch<OfficialHistoryVisibility>(historyVisibilityEndpoint, changes);
 
 export const getAdminAccessProducts = () => apiGet<AdminAccessProductsResponse>(`${base}access-products/`);
 

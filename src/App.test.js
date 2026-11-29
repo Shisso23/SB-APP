@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import store from './redux/store';
 import { registerWithEmail, signInWithEmail, signOut } from './services/auth/firebase';
 import { getAccountProfile, updateAccountPhone } from './services/auth/profile';
+import { getOfficialHistoryVisibility } from './services/official';
 import { captureReferral, getMyReferrals } from './services/referrals';
 import { getReferralTicket } from './services/referrals/attribution';
 
@@ -37,6 +38,7 @@ beforeEach(() => {
     link: 'https://predictxi.co.za/ref/test', summary: { daysEarned: 0 },
   } });
   getAccountProfile.mockResolvedValue({ data: { email: 'fan@example.com', phone_number: null } });
+  getOfficialHistoryVisibility.mockResolvedValue({ data: { showPreviousPicks: true, showPredictionHistory: true } });
 });
 
 const publishSession = (user) => {
@@ -50,6 +52,7 @@ jest.mock('./services/admin', () => ({ getAdminStatus: async () => ({ data: { is
 // the app shell renders without any network request, provider access or ID token.
 jest.mock('./services/analytics', () => ({ recordVisitorPageView: jest.fn() }));
 jest.mock('./services/official', () => ({
+  getOfficialHistoryVisibility: jest.fn(),
   getOfficialToday: async () => ({ data: { businessDate: '2026-11-28', published: false } }),
   getOfficialPreview: async () => ({
     data: {
@@ -122,6 +125,13 @@ test('opens free daily picks and the existing prediction desk without signing in
   expect(league).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText('1 of 4 leagues selected')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Generate Predictions' })).toBeDisabled();
+});
+
+test('the landing page points customers to the archive tab that is visible', async () => {
+  getOfficialHistoryVisibility.mockResolvedValueOnce({ data: { showPreviousPicks: false, showPredictionHistory: true } });
+  await renderApp();
+  expect(await screen.findByRole('link', { name: 'Browse past results' })).toHaveAttribute('href', '/history?view=predictions');
+  expect(screen.queryByText('Browse previous daily lists and their match outcomes.')).not.toBeInTheDocument();
 });
 
 test('uses the existing Firebase sign-in, registration and sign-out from the account menu', async () => {

@@ -4,6 +4,7 @@ import { getOfficialHistory, getOfficialSummary, getOfficialToday } from '../../
 import type { OfficialListLeg, OfficialListSummary } from '../../services/official/types';
 import { marketDisplayLabel } from '../../services/predictions/market-label';
 import { adminLink, Badge, Feedback, Pagination, Panel, sastDate, sastTime } from './admin-ui';
+import AdminHistoryVisibility from './AdminHistoryVisibility';
 import useAdminResource from './useAdminResource';
 
 function Picks({ list, legs }: { list: OfficialListSummary; legs?: OfficialListLeg[] }) {
@@ -60,6 +61,7 @@ function History({ revision }: { revision: number }) {
       `${leg.homeTeam} ${leg.awayTeam} ${leg.leagueName}`.toLowerCase().includes(query.toLowerCase().trim())),
   })).filter(entry => entry.legs.length > 0);
   return <>
+    <AdminHistoryVisibility revision={revision} />
     <Panel title="Performance" subtitle={summary.data ? `${summary.data.scope.period.from ?? '—'} to ${summary.data.scope.period.to ?? '—'} · ${summary.data.scope.listsConsidered} published lists` : 'Published selections only'}>
       {summary.loading && <Feedback>Loading performance…</Feedback>}
       {summary.error && <Feedback error>{summary.error}</Feedback>}
@@ -72,7 +74,7 @@ function History({ revision }: { revision: number }) {
       })}</div>}
     </Panel>
     <Panel title="Published history" subtitle="Date, league, team, market and outcome filters apply to the current page."
-      action={<Link className="ax-button" to="/history?view=predictions">Open full customer archive</Link>}>
+      action={<Link className="ax-button" to="/history">View customer results</Link>}>
       <div className="ax-toolbar"><label>Date <input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
         <label>Team or league <input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <label>Outcome <select value={status} onChange={event => setStatus(event.target.value)}>

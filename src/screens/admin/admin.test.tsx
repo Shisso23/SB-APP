@@ -109,6 +109,7 @@ beforeEach(() => {
   mocked.getAdminSchedule.mockResolvedValue({ data: { date: '2026-03-10', selectedLeagues: [], effectiveLeagues: [39],
     selectionError: '', timezone: 'Africa/Johannesburg', schedules: [], runs: [] } } as never);
   mocked.getAdminTraffic.mockResolvedValue({ data: { page: 1, total: 0, totalPages: 1, uniqueVisitors: 0, visitsToday: 0, visitors: [] } } as never);
+  mocked.getAdminHistoryVisibility.mockResolvedValue({ data: { showPreviousPicks: true, showPredictionHistory: true } } as never);
   mockedSubscribe.mockImplementation((listener) => {
     authListener = listener;
     listener(adminUser);
@@ -131,6 +132,35 @@ beforeEach(() => {
         startedAt: '2026-03-10T02:00:00Z', finishedAt: '2026-03-10T02:01:00Z', checkpoint: {} }],
     },
   } as never);
+});
+
+describe('customer tab visibility', () => {
+  it('saves each switch independently and keeps the admin archive available', async () => {
+    mocked.saveAdminHistoryVisibility
+      .mockResolvedValueOnce({ data: { showPreviousPicks: false, showPredictionHistory: true } } as never)
+      .mockResolvedValueOnce({ data: { showPreviousPicks: false, showPredictionHistory: false } } as never);
+    renderScreen('history');
+
+    const previous = await screen.findByRole('switch', { name: 'Show Previous Picks' });
+    const history = screen.getByRole('switch', { name: 'Show Prediction History' });
+    const save = screen.getByRole('button', { name: 'Save visibility' });
+    expect(previous).toBeChecked();
+    expect(history).toBeChecked();
+    expect(save).toBeDisabled();
+
+    await userEvent.click(previous);
+    await userEvent.click(save);
+    expect(await screen.findByText('Visibility saved.')).toBeVisible();
+    expect(mocked.saveAdminHistoryVisibility).toHaveBeenNthCalledWith(1, { showPreviousPicks: false });
+    expect(history).toBeChecked();
+
+    await userEvent.click(history);
+    await userEvent.click(save);
+    expect(await screen.findByText('Visibility saved.')).toBeVisible();
+    expect(mocked.saveAdminHistoryVisibility).toHaveBeenNthCalledWith(2, { showPredictionHistory: false });
+    expect(previous).not.toBeChecked();
+    expect(screen.getByRole('heading', { name: 'Published history' })).toBeVisible();
+  });
 });
 
 describe('manual tasks', () => {

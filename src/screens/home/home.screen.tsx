@@ -3,9 +3,10 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { BRAND_NAME, BRAND_TAGLINE } from '../../assets/brand';
-import { getOfficialPreview } from '../../services/official';
+import { getOfficialHistoryVisibility, getOfficialPreview } from '../../services/official';
 import { formatBusinessDate, formatProbability } from '../../services/official/presentation';
 import type { OfficialPreviewResponse } from '../../services/official/types';
+import useOfficialResource from '../official/useOfficialResource';
 import { HomeReferralCard } from '../referrals/ReferralPrompt';
 import './home.css';
 
@@ -18,6 +19,8 @@ const steps = [
 const HomeScreen: React.FC = () => {
   const [preview, setPreview] = useState<OfficialPreviewResponse>();
   const [previewState, setPreviewState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const visibility = useOfficialResource(getOfficialHistoryVisibility, true).resource;
+  const historyTabs = visibility.status === 'ready' ? visibility.data : undefined;
 
   useEffect(() => {
     let active = true;
@@ -106,10 +109,14 @@ const HomeScreen: React.FC = () => {
             <h3 className="mt-2 text-2xl font-bold tracking-tight">Results &amp; Daily Picks</h3>
             <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-200 marker:text-emerald-300">
               <li>See today’s selections and the featured match.</li>
-              <li>Browse previous daily lists and individual match predictions.</li>
-              <li>Check final scores, outcomes and historical performance.</li>
+              {historyTabs?.showPreviousPicks && <li>Browse previous daily lists and their match outcomes.</li>}
+              {historyTabs?.showPredictionHistory && <li>Explore individual match predictions and historical performance.</li>}
             </ul>
-            <Link to="/history?view=past" className="predictxi-action mt-6 w-full border border-slate-500 text-white hover:bg-white/10 sm:w-auto">Browse past results <span className="ml-2" aria-hidden="true">↗</span></Link>
+            <Link to={historyTabs?.showPreviousPicks ? '/history?view=past'
+              : historyTabs?.showPredictionHistory ? '/history?view=predictions' : '/history'}
+              className="predictxi-action mt-6 w-full border border-slate-500 text-white hover:bg-white/10 sm:w-auto">
+              {historyTabs?.showPreviousPicks || historyTabs?.showPredictionHistory ? 'Browse past results' : 'View daily picks'} <span className="ml-2" aria-hidden="true">↗</span>
+            </Link>
           </article>
           <article className="flex flex-col items-start rounded-2xl border border-emerald-300/40 bg-[#152136] p-6 sm:p-8">
             <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">Premium access</p>
