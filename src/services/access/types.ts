@@ -15,8 +15,11 @@ export interface AccessProduct {
   duration_days: number;
 }
 
+export type CheckoutProvider = 'payfast' | 'ozow';
+
 export interface AccessProductsResponse {
   products: AccessProduct[];
+  checkout_providers?: CheckoutProvider[];
 }
 
 /**
@@ -46,13 +49,26 @@ export interface PayFastCheckoutFields {
   [key: string]: string | number | undefined;
 }
 
-export interface CheckoutResponse {
+interface HostedCheckoutResponse {
   attempt_id: number;
   status: string;
   amount: string;
   currency: string;
   process_url: string;
-  payfast_data: PayFastCheckoutFields;
+}
+
+export type CheckoutResponse = HostedCheckoutResponse & (
+  | { provider?: 'payfast'; payfast_data: PayFastCheckoutFields }
+  | { provider: 'ozow'; payfast_data?: never }
+);
+
+export type PaymentStatus = 'pending' | 'successful' | 'cancelled' | 'failed' | 'expired' | 'refunded';
+
+export interface PaymentPage<T = PurchaseStatusResponse> {
+  count: number;
+  previous: string | null;
+  next: string | null;
+  results: T[];
 }
 
 /** Server-side purchase states. Mirrors `PurchaseAttempt.Status`. */
@@ -70,14 +86,17 @@ export type PurchaseStatus =
 export interface PurchaseStatusResponse {
   id: number;
   product_code: string;
+  product_name?: string;
   provider: string;
   status: PurchaseStatus;
+  payment_status?: PaymentStatus;
   amount_expected: string;
   amount_confirmed: string | null;
   currency: string;
   provider_reference: string | null;
   failure_code: string;
   created_at: string;
+  paid_at?: string | null;
   updated_at: string;
   access_starts_at: string | null;
   access_ends_at: string | null;

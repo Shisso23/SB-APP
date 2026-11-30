@@ -1,7 +1,8 @@
 import { ReferralPrompt } from '../referrals/ReferralPrompt';
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import { ApiRequestError } from '../../services/api/client';
 import { classifyFailure, describeFailure } from '../../services/api/failures';
 import { useAuth } from '../../services/auth/AuthProvider';
 import {
@@ -13,11 +14,12 @@ import {
   newIdempotencyKey,
   startCheckout,
 } from '../../services/access';
-import type { AccessProduct, MeResponse } from '../../services/access/types';
+import type { AccessProduct, CheckoutProvider, MeResponse } from '../../services/access/types';
+import PaymentMethodPicker from './PaymentMethodPicker';
 
 const action = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-emerald-300 px-4 py-2.5 text-sm font-bold text-slate-900 hover:bg-emerald-200 disabled:opacity-50';
 const terms = [
-  ['Payment confirmation', 'Access starts once PayFast confirms your payment.'],
+  ['Payment confirmation', 'Access starts once your payment is confirmed.'],
   ['One payment per pass', 'Your pass ends automatically at expiry. There are no recurring charges.'],
   ['Extend or renew anytime', 'Buy another pass before expiry to add time to your current access, or choose one after expiry to start again.'],
 ];
@@ -33,18 +35,31 @@ const formatAccessExpiry = (value?: string | null) => {
 
 interface AccessPageData {
   products: AccessProduct[] | null;
+  providers: CheckoutProvider[];
   me: MeResponse | null;
   error: string | null;
 }
 
 const AccessPassesScreen: React.FC = () => {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { user, initialising } = useAuth();
   const uid = user?.uid;
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState<AccessPageData & { uid: string; attempt: number }>();
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const [startingCode, setStartingCode] = useState<string | null>(null);
+  const [preferredProvider, setPreferredProvider] = useState<CheckoutProvider>('payfast');
+  const [starting, setStarting] = useState(false);
+  const inFlight = useRef(false);
+  const key = useRef<string>();
+  const checkoutContext = `${uid}:${params.get('product') ?? ''}`;
+  const currentContext = useRef(checkoutContext);
+  useEffect(() => {
+    currentContext.current = checkoutContext;
+    key.current = undefined;
+    setCheckoutError(null);
+    return () => { currentContext.current = ''; };
+  }, [checkoutContext]);
 
   useEffect(() => {
     if (initialising || !uid) return;
@@ -57,6 +72,7 @@ const AccessPassesScreen: React.FC = () => {
         uid,
         attempt,
         products: products.status === 'fulfilled' ? products.value.data.products ?? [] : null,
+        providers: products.status === 'fulfilled' ? products.value.data.checkout_providers ?? ['payfast'] : [],
         me: me.status === 'fulfilled' ? me.value.data : null,
         error: sessionRequired ? 'Please sign in again to view access passes.' :
           error ? 'We could not load all your premium access information.' : null,
@@ -65,23 +81,36 @@ const AccessPassesScreen: React.FC = () => {
     return () => { active = false; };
   }, [initialising, uid, attempt]);
 
-  const handleSelect = async (product: AccessProduct) => {
+  const data = uid && page?.uid === uid && page.attempt === attempt ? page : null;
+  const providers = data?.providers ?? [];
+  const selected = providers.includes(preferredProvider) ? preferredProvider : providers[0];
+  const product = data?.products?.find(item => item.code === params.get('product'));
+  const changeProduct = (code?: string) => {
+    key.current = undefined;
     setCheckoutError(null);
-    setStartingCode(product.code);
+    setParams(code ? { product: code } : {});
+  };
+  const handleCheckout = async () => {
+    if (!uid || !product || !selected || inFlight.current) return;
+    inFlight.current = true;
+    setCheckoutError(null);
+    setStarting(true);
+    key.current ??= newIdempotencyKey();
     try {
-      const response = await startCheckout(product.code, newIdempotencyKey());
-      navigate('/access/checkout', {
-        state: { checkout: response.data, productName: product.name },
-      });
+      const response = await startCheckout(product.code, key.current, selected);
+      if (currentContext.current === checkoutContext) navigate('/access/checkout', { state: { checkout: response.data } });
     } catch (error) {
+      if (currentContext.current !== checkoutContext) return;
       const kind = classifyFailure(error);
+      if (error instanceof ApiRequestError && error.status) key.current = undefined;
       setCheckoutError(kind === 'sign-in' || kind === 'session-expired'
         ? describeFailure(error) : 'We could not start checkout. Please try again.');
-      setStartingCode(null);
+    } finally {
+      inFlight.current = false;
+      setStarting(false);
     }
   };
 
-  const data = uid && page?.uid === uid && page.attempt === attempt ? page : null;
   const me = data?.me ?? null;
   const accessState = accessStateOf(me);
   const remaining = describeRemaining(me);
@@ -111,8 +140,8 @@ const AccessPassesScreen: React.FC = () => {
             </div>
           )}
 
-          <h2 id="access-passes" className="text-xl font-bold tracking-tight">{accessState === 'active' ? 'Extend your access' : 'Choose an access pass'}</h2>
-          <p className="mt-2 text-sm leading-relaxed text-slate-300">Every pass includes the same prediction tools for its full duration.</p>
+          <h2 id="access-passes" className="text-xl font-bold tracking-tight">{product ? 'Checkout' : accessState === 'active' ? 'Extend your access' : 'Choose an access pass'}</h2>
+          {!product && <p className="mt-2 text-sm leading-relaxed text-slate-300">Every pass includes the same prediction tools for its full duration.</p>}
 
           {accessState === 'expired' && (
             <div role="status" className="mt-4 rounded-xl border border-amber-300/40 bg-amber-400/10 p-4 text-sm text-amber-100">
@@ -136,12 +165,14 @@ const AccessPassesScreen: React.FC = () => {
                   <button type="button" onClick={() => setAttempt(value => value + 1)} className="mt-2 min-h-[44px] text-sm font-semibold text-emerald-300 underline underline-offset-4">Try again</button>
                 </div>
               )}
-              {checkoutError && <p role="alert" className="mt-4 rounded-xl border border-rose-300/40 bg-rose-400/10 p-4 text-sm text-rose-100">{checkoutError}</p>}
+              {product && <PaymentMethodPicker product={product} providers={providers} selected={selected}
+                onChange={provider => { key.current = undefined; setCheckoutError(null); setPreferredProvider(provider); }}
+                onContinue={() => void handleCheckout()} onBack={() => changeProduct()} busy={starting} error={checkoutError} />}
 
               {data?.products?.length === 0 && (
                 <p role="status" className="mt-5 text-sm text-slate-300">No passes are on sale right now.</p>
               )}
-              {data?.products && data.products.length > 0 && (
+              {!product && data?.products && data.products.length > 0 && (
                 <ul className="mt-4 divide-y divide-slate-700">
                   {data.products.map(product => (
                     <li key={product.code} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
@@ -156,10 +187,8 @@ const AccessPassesScreen: React.FC = () => {
                       </div>
                       <div className="flex flex-[1_1_auto] flex-wrap items-center justify-between gap-3 sm:flex-initial">
                         <p className="text-lg font-extrabold tabular-nums">{formatPrice(product.price_amount, product.currency)}</p>
-                        <button type="button" aria-label={startingCode === product.code ? `Starting checkout for ${product.name}` : `Choose ${product.name}`}
-                          disabled={startingCode !== null} onClick={() => void handleSelect(product)} className={action}>
-                          {startingCode === product.code ? 'Starting checkout…' : 'Choose pass'}
-                        </button>
+                        <button type="button" aria-label={`Choose ${product.name}`}
+                          onClick={() => changeProduct(product.code)} className={action}>Choose pass</button>
                       </div>
                     </li>
                   ))}
@@ -179,7 +208,7 @@ const AccessPassesScreen: React.FC = () => {
               </div>
             ))}
           </dl>
-          <p className="mt-5 border-t border-slate-700 pt-4 text-sm font-semibold text-emerald-300"><span aria-hidden="true">✓ </span> Secure checkout with PayFast</p>
+          {uid && <Link to="/access/payments" className="mt-5 block border-t border-slate-700 pt-4 text-sm font-semibold text-emerald-300 underline">Payment history</Link>}
           <ReferralPrompt />
         </aside>
       </div>

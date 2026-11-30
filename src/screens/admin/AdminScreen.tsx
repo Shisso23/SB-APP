@@ -16,6 +16,7 @@ import AdminExecutions from './AdminExecutions';
 import AdminTraffic from './AdminTraffic';
 import AdminReferrals from './AdminReferrals';
 import AdminShell, { resolveView } from './AdminShell';
+import AdminPayments from './AdminPayments';
 import AdminUsersPanel from './AdminUsersPanel';
 import ManualPredictionPanel from './ManualPredictionPanel';
 import ManualTasksPanel from './ManualTasksPanel';
@@ -34,7 +35,7 @@ const subtitles = {
   executions: 'Inspect job records and the latest direct request for each league and operation.',
   customers: 'Find customer accounts, check effective access and issue support grants.',
   passes: 'Manage products offered at checkout.',
-  payments: 'Review the latest purchase attempt per account alongside current access.',
+  payments: 'Review payments, provider verification and access grants.',
   traffic: 'Review recorded visits and device information.',
   referrals: 'Review qualifying purchases, rewards, and referral access grants.',
 };
@@ -146,7 +147,7 @@ function Workspace({ status, email }: { status: AdminStatusResponse; email?: str
     {view === 'schedules' && <AdminSchedules date={date} configured={status.configuredLeagues} revision={revision} />}
     {view === 'executions' && <AdminExecutions date={date} jobs={jobs} manual={manual} />}
     {(visited.customers || view === 'customers') && <div hidden={view !== 'customers'}><AdminUsersPanel /></div>}
-    {view === 'payments' && <AdminUsersPanel key="payments" mode="payments" />}
+    {view === 'payments' && <AdminPayments />}
     {(visited.passes || view === 'passes') && <div hidden={view !== 'passes'}><AccessProductsPanel /></div>}
     {view === 'traffic' && <AdminTraffic revision={revision} />}
     {view === 'referrals' && <AdminReferrals revision={revision} />}

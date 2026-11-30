@@ -90,7 +90,7 @@ apiClient.interceptors.response.use(
     if (error.code === 'ECONNABORTED') {
       return Promise.reject(new ApiRequestError('The request timed out. Please try again.'));
     }
-    return Promise.reject(new ApiRequestError('Could not reach the prediction service.'));
+    return Promise.reject(new ApiRequestError('Could not reach the prediction service.', status));
   },
 );
 

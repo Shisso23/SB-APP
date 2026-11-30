@@ -1,6 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { adminLink, Badge, Feedback, Pagination, Panel, sastTime } from './admin-ui';
+import { Badge, Feedback, Pagination, Panel, sastTime } from './admin-ui';
 import useAdminResource from './useAdminResource';
 
 import { getAdminUsers, grantAdminUserAccess } from '../../services/admin';
@@ -80,8 +79,7 @@ const Membership = ({ user }: { user: AdminUserRecord }) => <>
   {user.membership.revoked && <p className="text-xs text-rose-800">A previous grant was revoked</p>}
 </>;
 
-export default function AdminUsersPanel({ mode = 'customers' }: { mode?: 'customers' | 'payments' }) {
-  const payments = mode === 'payments';
+export default function AdminUsersPanel() {
   const [query, setQuery] = useState({ page: 1, search: '' });
   const [search, setSearch] = useState('');
   const [revision, setRevision] = useState(0);
@@ -91,13 +89,9 @@ export default function AdminUsersPanel({ mode = 'customers' }: { mode?: 'custom
   const load = useCallback(() => getAdminUsers(query.page, 25, query.search), [query.page, query.search]);
   const resource = useAdminResource(`${query.page}:${query.search}:${revision}`, load);
   const data = resource.data;
-  const displayed = data?.users.filter(user => {
-    if (payments) return user.latestPurchase && (filter === 'all' || user.latestPurchase.status === filter);
-    return filter === 'all' || (filter === 'active' ? user.membership.active : !user.membership.active);
-  });
-  return <Panel title={payments ? 'Latest attempt by account' : 'Users'}
-    subtitle={payments ? 'Only each account’s most recent attempt is available. Amounts are expected checkout amounts.' :
-      data && `${data.total.toLocaleString('en-ZA')} ${query.search ? 'matching' : 'registered'} accounts · newest first`}
+  const displayed = data?.users.filter(user => filter === 'all' || (filter === 'active' ? user.membership.active : !user.membership.active));
+  return <Panel title="Users"
+    subtitle={data && `${data.total.toLocaleString('en-ZA')} ${query.search ? 'matching' : 'registered'} accounts · newest first`}
     action={<button type="button" className="ax-button" disabled={resource.loading} onClick={() => setRevision(value => value + 1)}>Refresh</button>}>
     <form className="ax-toolbar" onSubmit={event => {
       event.preventDefault();
@@ -108,9 +102,8 @@ export default function AdminUsersPanel({ mode = 'customers' }: { mode?: 'custom
       <input id="admin-user-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Email, Firebase UID, or user ID" />
       <button className="ax-button ax-primary" type="submit" disabled={resource.loading}>Search</button>
       <label className="sm:ml-auto">Filter current page <select value={filter} onChange={event => setFilter(event.target.value)}>
-        <option value="all">{payments ? 'All attempt statuses' : 'All access statuses'}</option>
-        {payments ? Object.entries(attemptLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>) :
-          <><option value="active">Active premium access</option><option value="inactive">No active premium access</option></>}
+        <option value="all">All access statuses</option>
+        <option value="active">Active premium access</option><option value="inactive">No active premium access</option>
       </select></label>
     </form>
     {grantTarget && <GrantAccessForm key={grantTarget.id} user={grantTarget} onCancel={() => setGrantTarget(undefined)}
@@ -123,25 +116,15 @@ export default function AdminUsersPanel({ mode = 'customers' }: { mode?: 'custom
     {resource.loading && <Feedback>Loading accounts…</Feedback>}
     {resource.error && <Feedback error>Could not load accounts. {resource.error}</Feedback>}
     {displayed && <>
-      {displayed.length ? <div className="ax-table-wrap" tabIndex={0} role="region" aria-label={payments ? 'Latest payment attempts table' : 'Customer directory table'}>
+      {displayed.length ? <div className="ax-table-wrap" tabIndex={0} role="region" aria-label="Customer directory table">
         <table className="ax-table"><thead><tr>
-          {(payments ? ['Customer', 'Purchase attempt', 'Payment and grant', 'Effective access'] :
-            ['Customer', 'Account', 'Effective access', 'Details and actions']).map(label => <th key={label} scope="col">{label}</th>)}
+          {['Customer', 'Account', 'Effective access', 'Details and actions'].map(label => <th key={label} scope="col">{label}</th>)}
         </tr></thead><tbody>
           {displayed.map(user => {
             const attempt = user.latestPurchase;
             return <tr key={user.id}>
               <td className="break-all"><strong>{user.email || 'No email on record'}</strong><p className="ax-muted text-xs">User #{user.id}</p>
-                {!payments && <p className="ax-muted text-xs">{user.phoneNumber ? `Phone ${user.phoneNumber} · unverified` : 'No phone on record'}</p>}</td>
-              {payments && attempt ? <>
-                <td><strong>{attempt.productName}</strong><p>{attempt.currency} {attempt.amountExpected} expected</p><p className="ax-muted text-xs">{attempt.provider} · Attempt #{attempt.id}</p>
-                  <p className="ax-muted text-xs">Created {sastTime(attempt.createdAt)} SAST</p></td>
-                <td><Badge state={attempt.status} label={attemptLabel[attempt.status]} />
-                  <p className="ax-muted mt-1 text-xs">Updated {sastTime(attempt.updatedAt)} SAST</p>
-                  {attempt.status === 'provider_confirmed' && <p className="mt-2 font-semibold text-amber-800">Provider confirmed · grant pending on this attempt</p>}
-                  {attempt.status === 'granted' && !user.membership.active && <p className="mt-2 ax-muted text-xs">A grant was recorded. The account has no active entitlement now.</p>}</td>
-                <td><Membership user={user} /></td>
-              </> : <>
+                <p className="ax-muted text-xs">{user.phoneNumber ? `Phone ${user.phoneNumber} · unverified` : 'No phone on record'}</p></td>
                 <td><Badge state={user.isActive ? 'active' : 'inactive'} label={user.isActive ? 'Active account' : 'Inactive account'} />
                   {(user.isStaff || user.isSuperuser) && <p className="ax-muted text-xs">{user.isSuperuser ? 'Superuser' : 'Staff'}</p>}
                   <p className="ax-muted mt-1 text-xs">Joined {sastTime(user.createdAt)} SAST</p></td>
@@ -157,13 +140,11 @@ export default function AdminUsersPanel({ mode = 'customers' }: { mode?: 'custom
                     Grant access <span className="sr-only">to user #{user.id}</span>
                   </button>}
                 </td>
-              </>}
             </tr>;
           })}
         </tbody></table>
-      </div> : <p className="ax-empty">{payments ? 'No matching payment attempts on this page.' : 'No matching accounts on this page.'}</p>}
+      </div> : <p className="ax-empty">No matching accounts on this page.</p>}
       {data && <Pagination page={data.page} totalPages={data.totalPages} disabled={resource.loading} onPage={page => setQuery(previous => ({ ...previous, page }))} />}
     </>}
-    {payments && <Link className="ax-button mt-3" to={adminLink('customers')}>Open customer directory</Link>}
   </Panel>;
 }

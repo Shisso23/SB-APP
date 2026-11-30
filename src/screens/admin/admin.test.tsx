@@ -685,14 +685,26 @@ describe('admin workspace navigation', () => {
     expect(screen.getByText('04:00 SAST')).toBeInTheDocument();
   });
 
-  it('shows payment confirmation separately from grant and effective access', async () => {
-    mocked.getAdminUsers.mockResolvedValue({ data: { page: 1, totalPages: 1, total: 1, users: [{
-      id: 10, email: 'support@example.test', membership: { active: false, revoked: false },
-      latestPurchase: { id: 11, status: 'provider_confirmed', provider: 'payfast', productName: 'Daily pass', amountExpected: '9.99', currency: 'ZAR' },
-    }] } } as never);
+  it('filters transactions by provider and status while showing verification, grant and references', async () => {
+    mocked.getAdminPayments.mockResolvedValue({ data: {
+      count: 1, revenue_by_provider: [{ provider: 'payfast', currency: 'ZAR', payments: 3, amount: '29.97' }],
+      results: [{
+        id: 11, status: 'provider_confirmed', payment_status: 'pending', provider: 'ozow',
+        product_name: 'Daily pass', amount_expected: '9.99', currency: 'ZAR',
+        created_at: '2026-11-20T10:00:00Z', verification_status: 'verified',
+        merchant_reference: 'PXI-ABC', transaction_reference: 'OZOW-123', customer_email: 'support@example.test',
+      }],
+    } } as never);
     renderScreen('payments');
     expect(await screen.findByText('Provider confirmed · grant pending on this attempt')).toBeInTheDocument();
-    expect(screen.getByText('No active membership')).toBeInTheDocument();
+    expect(screen.getByText('No access grant')).toBeInTheDocument();
+    expect(screen.getByText('PayFast gross sales')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('View references'));
+    expect(screen.getByText('Merchant · PXI-ABC')).toBeVisible();
+    expect(screen.getByText('Provider · OZOW-123')).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText('Provider'), 'ozow');
+    await userEvent.selectOptions(screen.getByLabelText('Payment status'), 'pending');
+    expect(mocked.getAdminPayments).toHaveBeenLastCalledWith(1, 'ozow', 'pending', '');
     expect(screen.queryByRole('button', { name: /Grant access to user/ })).not.toBeInTheDocument();
   });
 

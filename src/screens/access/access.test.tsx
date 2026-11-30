@@ -2,14 +2,14 @@
  * Stage 3 frontend tests: access passes, checkout, and payment result.
  *
  * These assert the security-critical properties:
- *  - the browser supplies only a product code and never an amount/user id,
+ *  - the browser supplies a product code and provider without an amount or user ID,
  *  - the PayFast payload is used verbatim (never recomputed client-side),
  *  - a success redirect alone NEVER reports active access,
  *  - checkout errors never claim the payment failed.
  */
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 jest.mock('../../services/access', () => {
@@ -21,6 +21,8 @@ jest.mock('../../services/access', () => {
     getMe: jest.fn(),
     startCheckout: jest.fn(),
     getPurchaseStatus: jest.fn(),
+    getMyPayments: jest.fn(),
+    verifyPurchase: jest.fn(),
   };
 });
 
@@ -28,14 +30,17 @@ import {
   clearCheckoutAttempt,
   getAccessProducts,
   getMe,
+  getMyPayments,
   getPurchaseStatus,
   readCheckoutAttempt,
   rememberCheckoutAttempt,
   startCheckout,
+  verifyPurchase,
 } from '../../services/access';
 import AccessPassesScreen from './AccessPassesScreen';
-import PayFastRedirectScreen from './PayFastRedirectScreen';
-import PayFastResultScreen from './PayFastResultScreen';
+import PaymentRedirectScreen from './PaymentRedirectScreen';
+import PaymentResultScreen from './PaymentResultScreen';
+import PaymentHistoryScreen from './PaymentHistoryScreen';
 
 const mockAuth: { user: { uid: string } | null; initialising: boolean } = { user: { uid: 'uid' }, initialising: false };
 jest.mock('../../services/auth/AuthProvider', () => ({ useAuth: () => mockAuth }));
@@ -161,7 +166,7 @@ describe('AccessPassesScreen', () => {
     expect(screen.getByRole('link', { name: 'Generate Predictions' })).toHaveAttribute('href', '/BetAndFixturesScreen');
   });
 
-  it('sends only the product code and an idempotency key to checkout', async () => {
+  it('selects PayFast by default and sends the selected product and provider', async () => {
     productsMock.mockResolvedValue({ data: { products: [product] } });
     meMock.mockResolvedValue({ data: noAccess });
     checkoutMock.mockResolvedValue({
@@ -171,12 +176,12 @@ describe('AccessPassesScreen', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Choose 30-Day Predictions Pass' }));
 
+    expect(screen.getByRole('radio', { name: 'PayFast' })).toBeChecked();
+    expect(screen.getByText('30 days of premium access')).toBeVisible();
+    expect(screen.getByText('R99.00')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to PayFast' }));
     await waitFor(() => expect(checkoutMock).toHaveBeenCalledTimes(1));
-    expect(checkoutMock.mock.calls[0][0]).toBe('pxi-30d');
-    // A second argument (the idempotency key) exists, but no amount or user id
-    // is ever part of the call.
-    expect(checkoutMock.mock.calls[0]).toHaveLength(2);
-    expect(JSON.stringify(checkoutMock.mock.calls[0])).not.toMatch(/amount|price|user/i);
+    expect(checkoutMock).toHaveBeenCalledWith('pxi-30d', expect.any(String), 'payfast');
   });
 
   it('shows a generic retry message on checkout failure, never "payment failed"', async () => {
@@ -187,13 +192,14 @@ describe('AccessPassesScreen', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Choose 30-Day Predictions Pass' }));
 
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to PayFast' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('We could not start checkout. Please try again.');
     expect(alert.textContent).not.toMatch(/payment failed/i);
   });
 });
 
-describe('PayFastRedirectScreen', () => {
+describe('PaymentRedirectScreen', () => {
   it('posts the server payload verbatim to the server-provided URL', async () => {
     const checkout = {
       attempt_id: 7,
@@ -210,7 +216,7 @@ describe('PayFastRedirectScreen', () => {
         signature: 'abcdef0123456789abcdef0123456789',
       },
     };
-    const { container } = renderAt('/access/checkout', <PayFastRedirectScreen />, { checkout });
+    const { container } = renderAt('/access/checkout', <PaymentRedirectScreen />, { checkout });
 
     const form = container.querySelector('form');
     expect(form).toHaveAttribute('action', 'https://sandbox.payfast.co.za/eng/process');
@@ -236,12 +242,12 @@ describe('PayFastRedirectScreen', () => {
       process_url: 'https://sandbox.payfast.co.za/eng/process',
       payfast_data: { merchant_id: '1', amount: '99.00', signature: 'x' },
     };
-    const { container } = renderAt('/access/checkout', <PayFastRedirectScreen />, { checkout });
+    const { container } = renderAt('/access/checkout', <PaymentRedirectScreen />, { checkout });
     expect(container.innerHTML).not.toMatch(/passphrase/i);
   });
 });
 
-describe('PayFastResultScreen - a redirect is never proof of payment', () => {
+describe('PaymentResultScreen - a redirect is never proof of payment', () => {
   it('recovers the owner-scoped purchase attempt after the PayFast full-page redirect', async () => {
     rememberCheckoutAttempt(7);
     meMock.mockResolvedValue({ data: noAccess });
@@ -249,7 +255,7 @@ describe('PayFastResultScreen - a redirect is never proof of payment', () => {
       data: { id: 7, status: 'declined', product_code: 'pxi-30d' },
     });
 
-    renderAt('/access/result?status=success', <PayFastResultScreen />);
+    renderAt('/access/result?status=success', <PaymentResultScreen />);
 
     expect(await screen.findByText('Payment was not completed')).toBeInTheDocument();
     expect(statusMock).toHaveBeenCalledWith(7);
@@ -260,7 +266,7 @@ describe('PayFastResultScreen - a redirect is never proof of payment', () => {
   it('does NOT show active access when only the success hint is present', async () => {
     // Browser arrived with ?status=success, but the server says no access.
     meMock.mockResolvedValue({ data: noAccess });
-    renderAt('/access/result?status=success', <PayFastResultScreen />);
+    renderAt('/access/result?status=success', <PaymentResultScreen />);
 
     await waitFor(() =>
       expect(screen.getByText('We could not confirm your payment')).toBeInTheDocument(),
@@ -274,12 +280,12 @@ describe('PayFastResultScreen - a redirect is never proof of payment', () => {
     meMock.mockResolvedValue({
       data: { ...noAccess, has_prediction_access: true, prediction_access_ends_at: new Date(Date.now() + 86_400_000).toISOString() },
     });
-    const result = <MemoryRouter initialEntries={['/access/result?status=success']}><PayFastResultScreen /></MemoryRouter>;
+    const result = <MemoryRouter initialEntries={['/access/result?status=success']}><PaymentResultScreen /></MemoryRouter>;
     const { rerender } = render(result);
     expect(meMock).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('Confirming your payment');
     mockAuth.initialising = false;
-    rerender(<MemoryRouter><PayFastResultScreen /></MemoryRouter>);
+    rerender(<MemoryRouter><PaymentResultScreen /></MemoryRouter>);
     expect(await screen.findByText('Premium access is active')).toBeInTheDocument();
     expect(meMock).toHaveBeenCalledTimes(1);
   });
@@ -291,7 +297,7 @@ describe('PayFastResultScreen - a redirect is never proof of payment', () => {
     });
     rememberCheckoutAttempt(7);
     statusMock.mockResolvedValue({ data: { id: 7, status: 'granted', product_code: 'pxi-30d' } });
-    renderAt('/access/result?status=success', <PayFastResultScreen />);
+    renderAt('/access/result?status=success', <PaymentResultScreen />);
     expect(await screen.findByText('Payment confirmed')).toBeInTheDocument();
     expect(readCheckoutAttempt()).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Generate Predictions' }));
@@ -304,23 +310,23 @@ describe('PayFastResultScreen - a redirect is never proof of payment', () => {
       data: { ...noAccess, has_prediction_access: true, prediction_access_ends_at: new Date(Date.now() + 86_400_000).toISOString() },
     });
     statusMock.mockResolvedValue({ data: { id: 8, status: 'pending', product_code: 'pxi-1d' } });
-    renderAt('/access/result?status=success', <PayFastResultScreen />);
+    renderAt('/access/result?status=success', <PaymentResultScreen />);
     expect(await screen.findByText('Still confirming your payment…')).toBeInTheDocument();
     expect(screen.queryByText('Payment confirmed')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Use your current premium access' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Use your current premium access' })).toBeVisible();
     expect(readCheckoutAttempt()).toBe(8);
   });
 
   it('renders a cancellation state without claiming payment failed', async () => {
     meMock.mockResolvedValue({ data: noAccess });
-    renderAt('/access/result?status=cancelled', <PayFastResultScreen />);
+    renderAt('/access/result?status=cancelled', <PaymentResultScreen />);
     expect(await screen.findByText('Checkout cancelled')).toBeInTheDocument();
     expect(screen.getByText(/You can start checkout again/)).toBeInTheDocument();
   });
 
   it('treats a network error as unconfirmed, not as failure', async () => {
     meMock.mockRejectedValue(new Error('offline'));
-    renderAt('/access/result?status=success', <PayFastResultScreen />);
+    renderAt('/access/result?status=success', <PaymentResultScreen />);
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/does not mean the payment failed/i);
@@ -332,7 +338,123 @@ describe('PayFastResultScreen - a redirect is never proof of payment', () => {
     statusMock.mockResolvedValue({
       data: { id: 9, status: 'declined', product_code: 'pxi-30d' },
     });
-    renderAt('/access/result?status=success', <PayFastResultScreen />, { attemptId: 9 });
+    renderAt('/access/result?status=success', <PaymentResultScreen />, { attemptId: 9 });
     expect(await screen.findByText('Payment was not completed')).toBeInTheDocument();
+  });
+});
+
+describe('Ozow checkout', () => {
+  const ozowCheckout = {
+    attempt_id: 11,
+    status: 'pending',
+    provider: 'ozow',
+    amount: '99.00',
+    currency: 'ZAR',
+    process_url: 'https://stagingpay.ozow.com/example/Secure',
+  };
+  const ozowPayment = {
+    id: 11, provider: 'ozow', product_code: product.code, product_name: product.name,
+    status: 'pending', payment_status: 'pending', amount_expected: '99.00',
+    currency: 'ZAR', created_at: '2026-11-25T12:00:00Z',
+  };
+
+  it('offers both providers and guards a double click while Ozow checkout starts', async () => {
+    productsMock.mockResolvedValue({ data: { products: [product], checkout_providers: ['payfast', 'ozow'] } });
+    meMock.mockResolvedValue({ data: noAccess });
+    checkoutMock.mockImplementation(() => new Promise(() => undefined));
+    renderAt('/access', <AccessPassesScreen />);
+
+    await userEvent.click(await screen.findByRole('button', { name: `Choose ${product.name}` }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Ozow' }));
+    expect(screen.getByRole('radio', { name: 'Ozow' })).toBeChecked();
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Continue to Ozow' }));
+    expect(screen.getByRole('button', { name: 'Starting checkout…' })).toBeDisabled();
+    expect(checkoutMock).toHaveBeenCalledTimes(1);
+    expect(checkoutMock).toHaveBeenCalledWith(product.code, expect.any(String), 'ozow');
+  });
+
+  it('opens the hosted URL once and remembers the purchase across a full-page redirect', async () => {
+    const redirect = jest.fn();
+    const { container } = renderAt('/access/checkout', <PaymentRedirectScreen redirect={redirect} />, { checkout: ozowCheckout });
+    expect(container.querySelector('form')).toBeNull();
+    await waitFor(() => expect(redirect).toHaveBeenCalledTimes(1));
+    expect(redirect).toHaveBeenCalledWith(ozowCheckout.process_url);
+    expect(readCheckoutAttempt()).toBe(11);
+  });
+
+  it('keeps a pending payment pending and refreshes access after the backend verifies it', async () => {
+    const expiry = new Date(Date.now() + 86_400_000).toISOString();
+    statusMock.mockResolvedValue({ data: ozowPayment });
+    (verifyPurchase as jest.Mock)
+      .mockResolvedValueOnce({ data: ozowPayment })
+      .mockResolvedValueOnce({ data: { ...ozowPayment, status: 'granted', payment_status: 'successful' } });
+    meMock.mockResolvedValueOnce({ data: noAccess }).mockResolvedValue({
+      data: { ...noAccess, has_prediction_access: true, prediction_access_ends_at: expiry },
+    });
+
+    renderAt('/access/result?status=success&provider=ozow&attempt=11', <PaymentResultScreen />);
+    expect(await screen.findByText('Still confirming your payment…')).toBeInTheDocument();
+    expect(screen.queryByText('Payment confirmed')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+    expect(await screen.findByText('Payment confirmed')).toBeInTheDocument();
+    expect(screen.getByText(product.name)).toBeInTheDocument();
+    expect(screen.getByText(/Access ends on/)).toBeInTheDocument();
+    expect(verifyPurchase).toHaveBeenCalledWith(11);
+  });
+
+  it('automatically displays confirmation when a later poll sees the webhook grant', async () => {
+    jest.useFakeTimers();
+    try {
+      meMock.mockResolvedValue({ data: noAccess });
+      statusMock.mockResolvedValueOnce({ data: ozowPayment }).mockResolvedValue({
+        data: { ...ozowPayment, status: 'granted', payment_status: 'successful' },
+      });
+      (verifyPurchase as jest.Mock).mockResolvedValue({ data: ozowPayment });
+      renderAt('/access/result?status=success&provider=ozow&attempt=11', <PaymentResultScreen />);
+      expect(await screen.findByText('Still confirming your payment…')).toBeInTheDocument();
+      await act(async () => { jest.advanceTimersByTime(3000); });
+      expect(screen.getByText('Payment confirmed')).toBeInTheDocument();
+      await act(async () => { jest.advanceTimersByTime(30_000); });
+      expect(statusMock).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['cancelled', 'Checkout cancelled'],
+    ['failed', 'Payment was not completed'],
+  ])('returns a %s customer to the same product and lets them switch to PayFast', async (status, heading) => {
+    productsMock.mockResolvedValue({ data: { products: [product], checkout_providers: ['payfast', 'ozow'] } });
+    meMock.mockResolvedValue({ data: noAccess });
+    statusMock.mockResolvedValue({ data: { ...ozowPayment, status: 'declined', payment_status: status } });
+    checkoutMock.mockResolvedValue({ data: ozowCheckout });
+    render(
+      <MemoryRouter initialEntries={[`/access/result?status=${status}&provider=ozow&attempt=11`]}>
+        <Routes>
+          <Route path="/access/result" element={<PaymentResultScreen />} />
+          <Route path="/access" element={<AccessPassesScreen />} />
+          <Route path="/access/checkout" element={<p>Redirecting</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Return to checkout' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue to PayFast' }));
+    await waitFor(() => expect(checkoutMock).toHaveBeenCalledWith(product.code, expect.any(String), 'payfast'));
+  });
+
+  it('lists customer payments with their provider, amount, status and date', async () => {
+    (getMyPayments as jest.Mock).mockResolvedValue({ data: { results: [
+      { ...ozowPayment, status: 'granted', payment_status: 'successful' },
+      { ...ozowPayment, id: 12, product_name: 'Daily Pass', amount_expected: '9.99', provider: 'payfast' },
+    ] } });
+    render(<MemoryRouter><PaymentHistoryScreen /></MemoryRouter>);
+    expect(await screen.findByText(product.name)).toBeInTheDocument();
+    expect(screen.getByText(/Ozow ·/)).toBeInTheDocument();
+    expect(screen.getByText(/PayFast ·/)).toBeInTheDocument();
+    expect(screen.getByText('Successful')).toBeInTheDocument();
+    expect(screen.getByText('R9.99')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Pending · Check status' })).toHaveAttribute('href', '/access/result?status=pending&attempt=12');
   });
 });

@@ -1,19 +1,9 @@
-/**
- * Access-pass purchase flow against the PredictXI Django API.
- *
- * Security rules enforced by this module (and asserted in its tests):
- *  - Checkout sends ONLY a product code. The amount, currency, user id and
- *    every PayFast parameter are built server-side. Nothing trusted is
- *    computed or supplied by the browser.
- *  - `process_url` and `payfast_data` are used verbatim from the server
- *    response. The frontend never invents a PayFast URL or a signature.
- *  - Access is only ever read from `GET /me/` (entitlement truth). A return
- *    redirect is not proof of payment.
- */
 import { apiClient, apiGet } from '../api/client';
 import type {
   AccessProductsResponse,
   CheckoutResponse,
+  CheckoutProvider,
+  PaymentPage,
   MeResponse,
   PurchaseStatusResponse,
 } from './types';
@@ -26,19 +16,31 @@ const meEndpoint = '/me/';
 /** List the passes the server is currently selling. */
 export const getAccessProducts = () => apiGet<AccessProductsResponse>(productsEndpoint);
 
-/**
- * Start a PayFast checkout for one server-priced product.
- *
- * `productCode` is the only input. The `Idempotency-Key` makes a retry of the
- * same click safe: the server returns the SAME attempt and reference rather
- * than creating a second payment.
- */
-export const startCheckout = (productCode: string, idempotencyKey: string) =>
+/** The provider and product code are the only checkout selections sent by the customer. */
+export const startCheckout = (productCode: string, idempotencyKey: string, provider?: CheckoutProvider) =>
   apiClient.post<CheckoutResponse>(
     checkoutEndpoint,
-    { product_code: productCode },
+    { product_code: productCode, ...(provider && { provider }) },
     { headers: { 'Idempotency-Key': idempotencyKey } },
   );
+
+export const verifyPurchase = (attemptId: number) =>
+  apiClient.post<PurchaseStatusResponse>(`${purchaseEndpoint(attemptId)}verify/`);
+
+export const getMyPayments = (page: number) => apiGet<PaymentPage>('/me/payments/', { params: { page } });
+
+export const providerLabel = (provider: string): string =>
+  ({ payfast: 'PayFast', ozow: 'Ozow', '1voucher': '1Voucher', ott: 'OTT Voucher', blu: 'Blu Voucher' }[provider] ?? provider);
+
+export const paymentStatusOf = (purchase: PurchaseStatusResponse) => purchase.payment_status ?? (
+  purchase.status === 'granted' ? 'successful' :
+    purchase.status === 'declined' ? (purchase.failure_code?.toLowerCase() === 'cancelled' ? 'cancelled' : 'failed') :
+      purchase.status === 'expired' || purchase.status === 'refunded' ? purchase.status : 'pending'
+);
+export const paymentStatusLabel = (purchase: PurchaseStatusResponse) => ({
+  pending: 'Pending', successful: 'Successful', cancelled: 'Cancelled', failed: 'Failed',
+  expired: 'Expired', refunded: 'Refunded',
+}[paymentStatusOf(purchase)]);
 
 /** Owner-scoped purchase status. Used for pending/success confirmation. */
 export const getPurchaseStatus = (attemptId: number) =>
@@ -59,6 +61,7 @@ export const getMe = () => apiGet<MeResponse>(meEndpoint);
  * collapse a double click into one attempt.
  */
 export const newIdempotencyKey = (): string => {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
   const random = Math.random().toString(36).slice(2);
   return `pxi-${Date.now().toString(36)}-${random}`;
 };
@@ -67,9 +70,9 @@ const CHECKOUT_ATTEMPT_KEY = 'predictxi.checkoutAttempt';
 const CHECKOUT_ATTEMPT_TTL_MS = 2 * 60 * 60 * 1000;
 
 /**
- * Remember which attempt this tab handed to PayFast.
+ * Remember which attempt this tab handed to the payment provider.
  *
- * PayFast's return/cancel redirect is a full page load, so router state is
+ * The provider return redirect is a full page load, so router state is
  * lost. The id lets the result screen poll the owner-scoped status endpoint.
  * It is not a secret and grants nothing: access is still read only from `/me/`.
  */

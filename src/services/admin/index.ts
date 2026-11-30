@@ -12,6 +12,7 @@ import { apiClient, apiGet } from '../api/client';
 import type { OfficialHistoryVisibility } from '../official/types';
 import type {
   AdminAccessProduct,
+  AdminPaymentsResponse,
   AdminAccessProductsResponse,
   AdminJobDetail,
   AdminJobsResponse,
@@ -55,6 +56,9 @@ export const getAdminUsers = (page = 1, pageSize = 25, search = '') => {
   if (search.trim()) params.set('search', search.trim());
   return apiGet<AdminUsersResponse>(`${base}users/?${params.toString()}`);
 };
+
+export const getAdminPayments = (page: number, provider: string, status: string, reference: string) =>
+  apiGet<AdminPaymentsResponse>(`${base}payments/`, { params: { page, provider, status, reference } });
 
 export const grantAdminUserAccess = (userId: number, input: {
   requestId: string;

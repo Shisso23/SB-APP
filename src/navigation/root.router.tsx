@@ -7,8 +7,9 @@ import BetAndFixturesScreen from '../screens/BetAndFixturesScreen/BetAndFixtures
 import PredictionsScreen from '../screens/predictions/predictions';
 import FixturesScreen from '../screens/fixtures/fixtures.screen';
 import AccessPassesScreen from '../screens/access/AccessPassesScreen';
-import PayFastRedirectScreen from '../screens/access/PayFastRedirectScreen';
-import PayFastResultScreen from '../screens/access/PayFastResultScreen';
+import PaymentRedirectScreen from '../screens/access/PaymentRedirectScreen';
+import PaymentHistoryScreen from '../screens/access/PaymentHistoryScreen';
+import PaymentResultScreen from '../screens/access/PaymentResultScreen';
 import OfficialHistoryScreen from '../screens/official/OfficialHistoryScreen';
 import AdminScreen from '../screens/admin/AdminScreen';
 import ReferralLanding from '../screens/referrals/ReferralLanding';
@@ -34,10 +35,10 @@ const RoutedContent: React.FC = () => {
           <Route path='/BetAndFixturesScreen' element={<BetAndFixturesScreen />} />
           <Route path='/predictions' element={<PredictionsScreen />} />
           <Route path='/fixtures' element={<FixturesScreen />} />
-          {/*            Access passes. `/access/result` is the target the backend's PayFast            return/cancel redirect points at; it only ever reads entitlement            from the server before showing access as active.          */}
           <Route path='/access' element={<AccessPassesScreen />} />
-          <Route path='/access/checkout' element={<PayFastRedirectScreen />} />
-          <Route path='/access/result' element={<PayFastResultScreen />} />
+          <Route path='/access/checkout' element={<PaymentRedirectScreen />} />
+          <Route path='/access/result' element={<PaymentResultScreen />} />
+          <Route path='/access/payments' element={<PaymentHistoryScreen />} />
           {/*            Public history. Needs no sign-in: it serves only published records            and a fixed daily preview, all decided server-side.          */}
           <Route path='/history' element={<OfficialHistoryScreen />} />
           <Route path='/referrals' element={<ReferralScreen />} />

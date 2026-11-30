@@ -1,3 +1,4 @@
+import type { PaymentPage, PurchaseStatusResponse } from '../access/types';
 /**
  * Administrative API types.
  *
@@ -265,3 +266,19 @@ export interface AdminTrafficResponse {
 }
 
 interface AdminIngestionStep { status: string; recordsFetched?: number; attempts?: number; error?: string; reason?: string }
+
+export interface AdminPayment extends PurchaseStatusResponse {
+  customer_email: string | null;
+  merchant_reference: string | null;
+  transaction_reference: string | null;
+  provider_status: string;
+  verification_status: 'verified' | 'awaiting_verification' | 'unverified';
+  verified_at: string | null;
+  verification_checked_at: string | null;
+  failed_at: string | null;
+  ozow_environment: '' | 'staging' | 'production';
+}
+
+export interface AdminPaymentsResponse extends PaymentPage<AdminPayment> {
+  revenue_by_provider: { provider: string; currency: string; payments: number; amount: string }[];
+}

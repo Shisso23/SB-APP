@@ -10,7 +10,7 @@ jest.mock('../api/client', () => ({
   apiClient: { post: jest.fn() },
 }));
 
-import { apiClient, apiGet } from '../api/client';
+import { apiClient } from '../api/client';
 import {
   accessStateOf,
   describeBenefits,
@@ -23,7 +23,6 @@ import {
 } from './index';
 import { MeResponse } from './types';
 
-const get = apiGet as jest.Mock;
 const post = (apiClient as unknown as { post: jest.Mock }).post;
 
 beforeEach(() => {
@@ -40,6 +39,13 @@ it('starts checkout with only the product code and an idempotency header', async
   // Only the product code is sent; no amount, currency, or user id.
   expect(body).toEqual({ product_code: 'pxi-30d' });
   expect(config.headers['Idempotency-Key']).toBe('key-123');
+});
+
+it('sends the explicit Ozow provider alongside the existing product code', async () => {
+  post.mockResolvedValue({ data: { attempt_id: 2 } });
+  await startCheckout('pxi-30d', 'ozow-key', 'ozow');
+  expect(post).toHaveBeenCalledWith('/access/checkout/',
+    { product_code: 'pxi-30d', provider: 'ozow' }, { headers: { 'Idempotency-Key': 'ozow-key' } });
 });
 
 it('generates distinct idempotency keys', () => {
