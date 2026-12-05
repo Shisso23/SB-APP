@@ -107,6 +107,29 @@ test('offers up to five distinct matches, adjustable size, and copies a labelled
   expect(props.onTogglePick).not.toHaveBeenCalled();
 });
 
+test('collapses the list without losing its size or refetching when reopened', async () => {
+  const predictions = Array.from({ length: 5 }, (_, index) => makeForecastBetPrediction({ now, id: index + 1 }));
+  mockBetList(predictions);
+  render(<SuggestedBetList {...props} predictions={predictions} />);
+  expect(await screen.findAllByRole('listitem')).toHaveLength(5);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Suggested bet list size' }), { target: { value: '3' } });
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(3));
+
+  const toggle = screen.getByRole('button', { name: 'Collapse suggested bet list' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(toggle);
+  expect(screen.getByRole('heading', { name: 'Suggested bet list · 3' })).toBeVisible();
+  expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copy list' })).not.toBeInTheDocument();
+  const expand = screen.getByRole('button', { name: 'Expand suggested bet list' });
+  expect(expand).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(expand);
+
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  expect(screen.getByRole('combobox', { name: 'Suggested bet list size' })).toHaveValue('3');
+  expect(mockGetSuggestedBetList).toHaveBeenCalledTimes(2);
+});
+
 test('adding a price-checked pick requires an explicit click and updates its button', async () => {
   const prediction = makeForecastBetPrediction({ now, odds: [{ marketId: 'home_win', decimalOdds: 2, timestamp: now - 1000 }] });
   mockBetList([prediction]);

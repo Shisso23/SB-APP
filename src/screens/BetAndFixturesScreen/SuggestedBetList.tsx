@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import moment from 'moment';
 import { FixturePrediction, MarketValue } from '../../prediction-engine/types';
 import { BetListSuggestion, getSuggestedBetList } from '../../services/predictions';
@@ -57,6 +57,8 @@ export const SuggestedBetList: React.FC<{
   onReview: (prediction: FixturePrediction) => void;
   onTogglePick: (fixtureId: number, market: MarketValue) => void;
 }> = ({ predictions, hasSavedForecasts, usesLatestVersions, loading, statistical, ready = true, selectedPickKeys, onReview, onTogglePick }) => {
+  const [expanded, setExpanded] = useState(true);
+  const contentId = useId();
   const [limit, setLimit] = useState(DEFAULT_BET_LIST_SIZE);
   const [copyMessage, setCopyMessage] = useState('');
   const [result, setResult] = useState<{
@@ -118,87 +120,96 @@ export const SuggestedBetList: React.FC<{
   };
 
   return <section aria-label="Suggested bet list" className="rounded-2xl border border-slate-700 bg-[#152136] p-4 sm:p-5">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 className="text-lg font-bold text-white">Suggested bet list <span className="text-cyan-200">· {suggestions.length}</span></h2>
-        <p className="mt-1 text-xs text-slate-300">One qualifying prediction per upcoming match. See the model’s estimate and the status of available prices.</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="text-xs text-slate-300">Up to{' '}
-          <select aria-label="Suggested bet list size" disabled={loading} value={limit} onChange={event => { setLimit(Number(event.target.value)); setCopyMessage(''); }} className="rounded-lg border border-slate-600 bg-slate-800 px-2 py-1.5 text-slate-100">
-            {[3, 5, 8, 10].map(size => <option key={size} value={size}>{size} matches</option>)}
-          </select>
-        </label>
-        <button type="button" disabled={isLoading || !suggestions.length} onClick={copyList} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/10 disabled:cursor-not-allowed disabled:opacity-50">Copy list</button>
-      </div>
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="text-lg font-bold text-white">Suggested bet list <span className="text-cyan-200">· {suggestions.length}</span></h2>
+      <button type="button" aria-expanded={expanded} aria-controls={contentId}
+        aria-label={expanded ? 'Collapse suggested bet list' : 'Expand suggested bet list'}
+        onClick={() => setExpanded(open => !open)}
+        className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg border border-slate-600 px-3 text-xs font-semibold text-cyan-100 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300">
+        {expanded ? 'Collapse' : 'Expand'}
+        <span aria-hidden="true" className={`h-2 w-2 border-b-2 border-r-2 border-cyan-200 transition-transform motion-reduce:transition-none ${expanded ? '-rotate-[135deg]' : 'rotate-45'}`} />
+      </button>
     </div>
-    {usesLatestVersions && <p className="mt-2 text-xs text-slate-300">Suggestions use the latest eligible forecasts. Saved cards retain the version you generated.</p>}
-    <p className="mt-2 text-xs text-slate-400">Suggestions use the configured market thresholds. Open the analysis to see why a market was selected.</p>
-    <p className="mt-2 text-xs text-amber-200">Percentages estimate the likelihood of specific match outcomes. They are separate from historical performance.</p>
-    {copyMessage && <p role="status" className="mt-2 text-xs text-slate-200">{copyMessage}</p>}
-    {isLoading && <p aria-live="polite" className="mt-3 text-sm text-cyan-100">
-      <span aria-hidden="true" className="mr-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-500 border-t-cyan-200 motion-reduce:animate-none" />
-      {suggestions.length ? 'Updating the suggested list. Your previous selections are shown below.' : 'Preparing the suggested list…'}
-    </p>}
-    {showError && (
-      <div className="mt-3 rounded-lg border border-amber-300/40 p-3">
-        <p role="alert" className="text-sm text-amber-200">Suggested list could not be updated. {fetchError}{suggestions.length > 0 && ' Your previous selections are shown below.'}</p>
-        <button type="button" disabled={loading} onClick={() => setAttempt(value => value + 1)}
-          className="min-h-[44px] text-sm font-semibold text-emerald-200 underline underline-offset-4 disabled:opacity-50">Retry suggested list</button>
-      </div>
-    )}
-    {!statistical ? <p className="mt-3 text-sm text-slate-300">Switch to Statistical to generate this list. Legacy rules do not supply forecast probabilities.</p>
-      : !suggestions.length ? (!showError && <p className="mt-3 text-sm text-slate-300">{isLoading ? 'Your suggested list will appear when forecasts are ready.' : !ready ? 'An active pass and match forecasts are needed to build a suggested list.' : predictions.length ? 'No upcoming matches meet your suggestion thresholds.' : hasSavedForecasts ? 'Saved forecasts are available below. Suggestions use current pre-match forecasts.' : 'Load match forecasts to see suggested selections.'}</p>)
-      : <>
-        <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-300">
-          <span>{suggestions.length} of up to {currentResult?.limit ?? limit} matches</span><span>·</span><span>{familyCount} market {familyCount === 1 ? 'type' : 'types'}</span><span>·</span><span>{checkedCount} with price checks passed</span><span>·</span><span>{suggestions.length - checkedCount} need price review</span>
+    <div id={contentId} hidden={!expanded}>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-md text-xs text-slate-300">One qualifying prediction per upcoming match. See the model’s estimate and the status of available prices.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs text-slate-300">Up to{' '}
+            <select aria-label="Suggested bet list size" disabled={loading} value={limit} onChange={event => { setLimit(Number(event.target.value)); setCopyMessage(''); }} className="rounded-lg border border-slate-600 bg-slate-800 px-2 py-1.5 text-slate-100">
+              {[3, 5, 8, 10].map(size => <option key={size} value={size}>{size} matches</option>)}
+            </select>
+          </label>
+          <button type="button" disabled={isLoading || !suggestions.length} onClick={copyList} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/10 disabled:cursor-not-allowed disabled:opacity-50">Copy list</button>
         </div>
-        <ol className="mt-3 space-y-3">
-          {suggestions.map((suggestion, index) => {
-            const { marketId, marketLabel, preference, probability, priceStatus, historyLimited, impliedBy, diversityAlternative, family, decimalOdds, bookmaker } = suggestion;
-            const label = marketDisplayLabel(marketId, marketLabel);
-            const prediction = currentResult?.predictionsById.get(suggestion.providerFixtureId);
-            if (!prediction) return null;
-            const fixture = prediction.fixture;
-            const market = prediction.markets.find((entry) => entry.marketId === marketId);
-            const key = `${suggestion.providerFixtureId}:${marketId}`;
-            const picked = selectedPickKeys.includes(key);
-            return <li key={key} className="rounded-xl border border-slate-700 bg-[#0d1626] p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-white">{index + 1}. {fixture.teams.home.name} vs {fixture.teams.away.name}</h3>
-                  <p className="mt-1 text-xs text-slate-400">{fixture.league.name} · {moment(fixture.fixture.date).format('DD MMM HH:mm')}</p>
+      </div>
+      {usesLatestVersions && <p className="mt-2 text-xs text-slate-300">Suggestions use the latest eligible forecasts. Saved cards retain the version you generated.</p>}
+      <p className="mt-2 text-xs text-slate-400">Suggestions use the configured market thresholds. Open the analysis to see why a market was selected.</p>
+      <p className="mt-2 text-xs text-amber-200">Percentages estimate the likelihood of specific match outcomes. They are separate from historical performance.</p>
+      {copyMessage && <p role="status" className="mt-2 text-xs text-slate-200">{copyMessage}</p>}
+      {isLoading && <p aria-live="polite" className="mt-3 text-sm text-cyan-100">
+        <span aria-hidden="true" className="mr-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-500 border-t-cyan-200 motion-reduce:animate-none" />
+        {suggestions.length ? 'Updating the suggested list. Your previous selections are shown below.' : 'Preparing the suggested list…'}
+      </p>}
+      {showError && (
+        <div className="mt-3 rounded-lg border border-amber-300/40 p-3">
+          <p role="alert" className="text-sm text-amber-200">Suggested list could not be updated. {fetchError}{suggestions.length > 0 && ' Your previous selections are shown below.'}</p>
+          <button type="button" disabled={loading} onClick={() => setAttempt(value => value + 1)}
+            className="min-h-[44px] text-sm font-semibold text-emerald-200 underline underline-offset-4 disabled:opacity-50">Retry suggested list</button>
+        </div>
+      )}
+      {!statistical ? <p className="mt-3 text-sm text-slate-300">Switch to Statistical to generate this list. Legacy rules do not supply forecast probabilities.</p>
+        : !suggestions.length ? (!showError && <p className="mt-3 text-sm text-slate-300">{isLoading ? 'Your suggested list will appear when forecasts are ready.' : !ready ? 'An active pass and match forecasts are needed to build a suggested list.' : predictions.length ? 'No upcoming matches meet your suggestion thresholds.' : hasSavedForecasts ? 'Saved forecasts are available below. Suggestions use current pre-match forecasts.' : 'Load match forecasts to see suggested selections.'}</p>)
+        : <>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-300">
+            <span>{suggestions.length} of up to {currentResult?.limit ?? limit} matches</span><span>·</span><span>{familyCount} market {familyCount === 1 ? 'type' : 'types'}</span><span>·</span><span>{checkedCount} with price checks passed</span><span>·</span><span>{suggestions.length - checkedCount} need price review</span>
+          </div>
+          <ol className="mt-3 space-y-3">
+            {suggestions.map((suggestion, index) => {
+              const { marketId, marketLabel, preference, probability, priceStatus, historyLimited, impliedBy, diversityAlternative, family, decimalOdds, bookmaker } = suggestion;
+              const label = marketDisplayLabel(marketId, marketLabel);
+              const prediction = currentResult?.predictionsById.get(suggestion.providerFixtureId);
+              if (!prediction) return null;
+              const fixture = prediction.fixture;
+              const market = prediction.markets.find((entry) => entry.marketId === marketId);
+              const key = `${suggestion.providerFixtureId}:${marketId}`;
+              const picked = selectedPickKeys.includes(key);
+              return <li key={key} className="rounded-xl border border-slate-700 bg-[#0d1626] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">{index + 1}. {fixture.teams.home.name} vs {fixture.teams.away.name}</h3>
+                    <p className="mt-1 text-xs text-slate-400">{fixture.league.name} · {moment(fixture.fixture.date).format('DD MMM HH:mm')}</p>
+                  </div>
+                  <span className={`rounded-full border px-2 py-1 text-[10px] font-semibold ${priceStatus === 'checked' ? 'border-emerald-400/40 text-emerald-200' : 'border-amber-400/30 text-amber-200'}`}>{PRICE_STATUS_LABELS[priceStatus]}</span>
                 </div>
-                <span className={`rounded-full border px-2 py-1 text-[10px] font-semibold ${priceStatus === 'checked' ? 'border-emerald-400/40 text-emerald-200' : 'border-amber-400/30 text-amber-200'}`}>{PRICE_STATUS_LABELS[priceStatus]}</span>
-              </div>
-              <div className="mt-3 font-bold text-emerald-200">{label} · {(probability * 100).toFixed(2)}%</div>
-              <ProbabilityTrack value={probability} />
-              <details className="mt-3 rounded-lg border border-slate-700 px-3">
-                <summary className="cursor-pointer py-2.5 text-sm font-semibold text-slate-200">Selection analysis</summary>
-                <div className="space-y-1 pb-3">
-                  <p className="text-xs text-slate-300">{FORECAST_FAMILY_LABELS[family] ?? family}</p>
-                  {impliedBy && <p className="mt-2 text-xs text-cyan-200">Qualifies via combined markets that already passed their own thresholds.</p>}
-                  {diversityAlternative && <p className="mt-2 text-xs text-cyan-200">Chosen for variety. Strongest qualifying option for this match: {selectionAlternativeLabel(diversityAlternative.label)} ({(diversityAlternative.probability * 100).toFixed(2)}%).</p>}
-                  <ForecastHighlight probability={probability} preference={{ ...preference, label }} progressive={marketId === 'btts_yes'} level={suggestion.level}
-                    note={impliedBy ? 'Qualified using related markets that passed their thresholds.' : undefined} />
-                  <p className="mt-2 text-xs text-slate-300">{suggestion.explanation}</p>
-                  {preference.isRange && <p className="mt-1 text-xs text-slate-400">Base scoreline model; separate from prior-blended totals. This range model is unvalidated.</p>}
-                  {!preference.isRange && market && prediction.dataQuality.weakMarkets.includes(market.marketId) && <p className="mt-1 text-xs text-amber-200">Weak or unvalidated market model.</p>}
-                  <p className="mt-1 text-xs text-slate-400">Team history: home {prediction.homeTeam.overallSampleSize}, away {prediction.awayTeam.overallSampleSize} matches.</p>
-                  {historyLimited && <p className="mt-1 text-xs text-amber-200">Limited team history; inspect the statistics before deciding.</p>}
-                  {priceStatus !== 'unpriced' && <p className="mt-2 text-xs text-slate-200">Odds {decimalOdds?.toFixed(2)}{bookmaker ? ` · ${bookmaker}` : ''}
-                    {priceStatus === 'checked' && market?.expectedValue !== undefined ? ` · model-estimated EV ${(market.expectedValue * 100).toFixed(1)}%` : ''}</p>}
-                  {priceStatus === 'unqualified' && <p className="mt-1 text-xs text-amber-200">{market?.rejectReasons.slice(0, 2).join(' ') || 'The forecast qualifies for highlighting, but does not pass the existing probability, edge and positive-EV price checks.'}</p>}
-                  {priceStatus === 'unpriced' && <p className="mt-2 text-xs text-slate-400">Review this forecast against an available price before deciding.</p>}
+                <div className="mt-3 font-bold text-emerald-200">{label} · {(probability * 100).toFixed(2)}%</div>
+                <ProbabilityTrack value={probability} />
+                <details className="mt-3 rounded-lg border border-slate-700 px-3">
+                  <summary className="cursor-pointer py-2.5 text-sm font-semibold text-slate-200">Selection analysis</summary>
+                  <div className="space-y-1 pb-3">
+                    <p className="text-xs text-slate-300">{FORECAST_FAMILY_LABELS[family] ?? family}</p>
+                    {impliedBy && <p className="mt-2 text-xs text-cyan-200">Qualifies via combined markets that already passed their own thresholds.</p>}
+                    {diversityAlternative && <p className="mt-2 text-xs text-cyan-200">Chosen for variety. Strongest qualifying option for this match: {selectionAlternativeLabel(diversityAlternative.label)} ({(diversityAlternative.probability * 100).toFixed(2)}%).</p>}
+                    <ForecastHighlight probability={probability} preference={{ ...preference, label }} progressive={marketId === 'btts_yes'} level={suggestion.level}
+                      note={impliedBy ? 'Qualified using related markets that passed their thresholds.' : undefined} />
+                    <p className="mt-2 text-xs text-slate-300">{suggestion.explanation}</p>
+                    {preference.isRange && <p className="mt-1 text-xs text-slate-400">Base scoreline model; separate from prior-blended totals. This range model is unvalidated.</p>}
+                    {!preference.isRange && market && prediction.dataQuality.weakMarkets.includes(market.marketId) && <p className="mt-1 text-xs text-amber-200">Weak or unvalidated market model.</p>}
+                    <p className="mt-1 text-xs text-slate-400">Team history: home {prediction.homeTeam.overallSampleSize}, away {prediction.awayTeam.overallSampleSize} matches.</p>
+                    {historyLimited && <p className="mt-1 text-xs text-amber-200">Limited team history; inspect the statistics before deciding.</p>}
+                    {priceStatus !== 'unpriced' && <p className="mt-2 text-xs text-slate-200">Odds {decimalOdds?.toFixed(2)}{bookmaker ? ` · ${bookmaker}` : ''}
+                      {priceStatus === 'checked' && market?.expectedValue !== undefined ? ` · model-estimated EV ${(market.expectedValue * 100).toFixed(1)}%` : ''}</p>}
+                    {priceStatus === 'unqualified' && <p className="mt-1 text-xs text-amber-200">{market?.rejectReasons.slice(0, 2).join(' ') || 'The forecast qualifies for highlighting, but does not pass the existing probability, edge and positive-EV price checks.'}</p>}
+                    {priceStatus === 'unpriced' && <p className="mt-2 text-xs text-slate-400">Review this forecast against an available price before deciding.</p>}
+                  </div>
+                </details>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => onReview(prediction)} className="min-h-[44px] rounded-lg border border-slate-600 px-3 text-xs text-slate-200 hover:bg-slate-800">Review match statistics</button>
+                  {priceStatus === 'checked' && market && <button type="button" disabled={isLoading} onClick={() => onTogglePick(fixture.fixture.id, market)} className="min-h-[44px] rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-100 disabled:opacity-50">{picked ? 'Remove from my picks' : 'Add to my picks'}</button>}
                 </div>
-              </details>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" onClick={() => onReview(prediction)} className="min-h-[44px] rounded-lg border border-slate-600 px-3 text-xs text-slate-200 hover:bg-slate-800">Review match statistics</button>
-                {priceStatus === 'checked' && market && <button type="button" disabled={isLoading} onClick={() => onTogglePick(fixture.fixture.id, market)} className="min-h-[44px] rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-100 disabled:opacity-50">{picked ? 'Remove from my picks' : 'Add to my picks'}</button>}
-              </div>
-            </li>;
-          })}
-        </ol>
-      </>}
+              </li>;
+            })}
+          </ol>
+        </>}
+    </div>
   </section>;
 };
