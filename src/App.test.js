@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import store from './redux/store';
 import { registerWithEmail, signInWithEmail, signOut } from './services/auth/firebase';
 import { getAccountProfile, updateAccountPhone } from './services/auth/profile';
+import { getAccessProducts, getMe, startCheckout } from './services/access';
 import { getOfficialHistoryVisibility } from './services/official';
 import { captureReferral, getMyReferrals } from './services/referrals';
 import { getReferralTicket } from './services/referrals/attribution';
@@ -12,6 +13,13 @@ jest.mock('./services/auth/profile', () => ({
   ...jest.requireActual('./services/auth/profile'),
   getAccountProfile: jest.fn(),
   updateAccountPhone: jest.fn(),
+}));
+
+jest.mock('./services/access', () => ({
+  ...jest.requireActual('./services/access'),
+  getAccessProducts: jest.fn(),
+  getMe: jest.fn(),
+  startCheckout: jest.fn(),
 }));
 
 jest.mock('./services/referrals', () => ({
@@ -164,6 +172,34 @@ test('uses the existing Firebase sign-in, registration and sign-out from the acc
   expect(await screen.findByText('Sign in', { selector: 'summary' })).toBeInTheDocument();
   expect(signOut).toHaveBeenCalled();
   mockUser = null;
+});
+
+test.each(['register', 'sign in'])('returns to the chosen pass after a guest uses %s', async (mode) => {
+  const user = { uid: 'pass-buyer', email: 'buyer@example.com' };
+  const authenticate = mode === 'register' ? registerWithEmail : signInWithEmail;
+  authenticate.mockImplementationOnce(async () => {
+    publishSession(user);
+    return user;
+  });
+  getAccessProducts.mockResolvedValueOnce({ data: {
+    products: [{ code: 'day', name: 'Day Pass', price_amount: '25.00', currency: 'ZAR', duration_days: 1 }],
+    checkout_providers: ['ozow'],
+  } });
+  getMe.mockResolvedValueOnce({ data: { has_prediction_access: false } });
+
+  await renderApp('/access');
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose Day Pass' }));
+  fireEvent.click(screen.getByRole('link', { name: mode === 'register' ? 'Create an account' : 'Sign in' }));
+  expect(screen.getByRole('heading', { name: mode === 'register' ? 'Create your account' : 'Sign in to PredictXI' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: user.email } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
+  fireEvent.click(screen.getByRole('button', { name: mode === 'register' ? 'Create account' : 'Sign in', exact: true }));
+
+  expect(await screen.findByRole('button', { name: 'Continue to Ozow' })).toBeVisible();
+  await waitFor(() => expect(window.location.hash).toBe(''));
+  expect(window.location.search).toBe('?product=day');
+  expect(getMe).toHaveBeenCalled();
+  expect(startCheckout).not.toHaveBeenCalled();
 });
 
 test('validates optional registration phone and retries a failed save for the registered UID', async () => {

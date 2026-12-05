@@ -278,6 +278,7 @@ it('reports a failed explicit refresh without inventing a settled result', async
 it('does not run predictions when signed out', async () => {
   mockAuth.user = null;
   await renderPredictionDesk();
+  expect(screen.getByRole('link', { name: 'View access passes' })).toHaveAttribute('href', '/access');
   fireEvent.click((await screen.findAllByRole('button', { name: /Premier League/ }))[0]);
   const run = screen.getByRole('button', { name: 'Generate Predictions' });
   await waitFor(() => expect(run).toBeDisabled());

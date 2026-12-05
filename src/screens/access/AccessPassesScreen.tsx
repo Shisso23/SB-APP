@@ -14,7 +14,7 @@ import {
   newIdempotencyKey,
   startCheckout,
 } from '../../services/access';
-import type { AccessProduct, CheckoutProvider, MeResponse } from '../../services/access/types';
+import type { AccessProductsResponse, CheckoutProvider, MeResponse } from '../../services/access/types';
 import { useAdvertisingConsent } from '../../services/meta/AdvertisingPreferences';
 import { trackCheckout, trackProductView } from '../../services/meta/pixel';
 import PaymentMethodPicker from './PaymentMethodPicker';
@@ -35,20 +35,14 @@ const formatAccessExpiry = (value?: string | null) => {
   }).format(date);
 };
 
-interface AccessPageData {
-  products: AccessProduct[] | null;
-  providers: CheckoutProvider[];
-  me: MeResponse | null;
-  error: string | null;
-}
-
 const AccessPassesScreen: React.FC = () => {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user, initialising } = useAuth();
-  const uid = user?.uid;
+  const uid = initialising ? undefined : user?.uid;
   const [attempt, setAttempt] = useState(0);
-  const [page, setPage] = useState<AccessPageData & { uid: string; attempt: number }>();
+  const [catalogue, setCatalogue] = useState<{ attempt: number; data?: AccessProductsResponse }>();
+  const [account, setAccount] = useState<{ uid: string; attempt: number; me?: MeResponse; error?: string }>();
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [preferredProvider, setPreferredProvider] = useState<CheckoutProvider>('payfast');
   const [starting, setStarting] = useState(false);
@@ -64,35 +58,41 @@ const AccessPassesScreen: React.FC = () => {
   }, [checkoutContext]);
 
   useEffect(() => {
-    if (initialising || !uid) return;
     let active = true;
-    void Promise.allSettled([getAccessProducts(), getMe()]).then(([products, me]) => {
-      if (!active) return;
-      const error = products.status === 'rejected' ? products.reason : me.status === 'rejected' ? me.reason : null;
-      const sessionRequired = ['sign-in', 'session-expired'].includes(classifyFailure(error));
-      setPage({
-        uid,
-        attempt,
-        products: products.status === 'fulfilled' ? products.value.data.products ?? [] : null,
-        providers: products.status === 'fulfilled' ? products.value.data.checkout_providers ?? ['payfast'] : [],
-        me: me.status === 'fulfilled' ? me.value.data : null,
-        error: sessionRequired ? 'Please sign in again to view access passes.' :
-          error ? 'We could not load all your premium access information.' : null,
-      });
+    void getAccessProducts().then(({ data }) => {
+      if (active) setCatalogue({ attempt, data });
+    }, () => {
+      if (active) setCatalogue({ attempt });
     });
     return () => { active = false; };
-  }, [initialising, uid, attempt]);
+  }, [attempt]);
 
-  const data = uid && page?.uid === uid && page.attempt === attempt ? page : null;
-  const providers = data?.providers ?? [];
+  useEffect(() => {
+    if (!uid) return;
+    let active = true;
+    void getMe().then(({ data }) => {
+      if (active) setAccount({ uid, attempt, me: data });
+    }, error => {
+      if (!active) return;
+      const sessionRequired = ['sign-in', 'session-expired'].includes(classifyFailure(error));
+      setAccount({ uid, attempt, error: sessionRequired ? 'Please sign in again to check your current access.' :
+        'We could not load your current access.' });
+    });
+    return () => { active = false; };
+  }, [uid, attempt]);
+
+  const loadedCatalogue = catalogue?.attempt === attempt ? catalogue : undefined;
+  const currentAccount = uid && account?.uid === uid && account.attempt === attempt ? account : undefined;
+  const products = loadedCatalogue?.data?.products;
+  const catalogueError = loadedCatalogue && !loadedCatalogue.data ? 'We could not load available passes.' : null;
+  const pageError = catalogueError ?? currentAccount?.error;
+  const providers = loadedCatalogue?.data ? loadedCatalogue.data.checkout_providers ?? ['payfast'] : [];
   const selected = providers.includes(preferredProvider) ? preferredProvider : providers[0];
-  const product = data?.products?.find(item => item.code === params.get('product'));
+  const product = products?.find(item => item.code === params.get('product'));
   const consent = useAdvertisingConsent();
   const lastProductView = useRef('');
-  const products = data?.products;
-  const selectedCode = params.get('product');
   useEffect(() => {
-    if (!consent || (selectedCode && uid && !data)) return;
+    if (!consent || !loadedCatalogue) return;
     const viewKey = `${consent}:${product?.code ?? 'catalogue'}`;
     if (lastProductView.current === viewKey) return;
     const tracked = trackProductView(product ? {
@@ -103,11 +103,19 @@ const AccessPassesScreen: React.FC = () => {
       content_name: 'PredictXI access passes', content_type: 'product',
     });
     if (tracked) lastProductView.current = viewKey;
-  }, [consent, data, product, products, selectedCode, uid]);
+  }, [consent, loadedCatalogue, product, products]);
+  const accountParams = new URLSearchParams(params);
+  accountParams.delete('join');
+  const signInSearch = accountParams.toString();
+  accountParams.set('join', '1');
   const changeProduct = (code?: string) => {
     key.current = undefined;
     setCheckoutError(null);
-    setParams(code ? { product: code } : {});
+    const next = new URLSearchParams(params);
+    if (code) next.set('product', code);
+    else next.delete('product');
+    next.delete('join');
+    setParams(next);
   };
   const handleCheckout = async () => {
     if (!uid || !product || !selected || inFlight.current) return;
@@ -133,7 +141,7 @@ const AccessPassesScreen: React.FC = () => {
     }
   };
 
-  const me = data?.me ?? null;
+  const me = currentAccount?.me ?? null;
   const accessState = accessStateOf(me);
   const remaining = describeRemaining(me);
   const expiry = formatAccessExpiry(me?.prediction_access_ends_at);
@@ -172,51 +180,56 @@ const AccessPassesScreen: React.FC = () => {
             </div>
           )}
 
-          {initialising || (uid && !data) ? (
-            <p role="status" className="mt-5 text-sm text-slate-300">Loading available passes…</p>
-          ) : !uid ? (
-            <div className="mt-5 rounded-xl border border-slate-600 bg-[#0d1626] p-4">
-              <p className="mb-3 text-sm text-slate-200">Sign in to view available passes and buy one for your account.</p>
-              <Link to="#account" className={action}>Sign in to view passes</Link>
+          {!loadedCatalogue && <p role="status" className="mt-5 text-sm text-slate-300">Loading available passes…</p>}
+          {pageError && (
+            <div className="mt-4 rounded-xl border border-amber-300/40 p-4">
+              <p role="alert" className="text-sm text-amber-100">{pageError}</p>
+              <button type="button" onClick={() => setAttempt(value => value + 1)} className="mt-2 min-h-[44px] text-sm font-semibold text-emerald-300 underline underline-offset-4">Try again</button>
             </div>
+          )}
+          {product && (initialising ? (
+            <p role="status" className="mt-5 text-sm text-slate-300">Checking your session…</p>
+          ) : uid ? (
+            <PaymentMethodPicker product={product} providers={providers} selected={selected}
+              onChange={provider => { key.current = undefined; setCheckoutError(null); setPreferredProvider(provider); }}
+              onContinue={() => void handleCheckout()} onBack={() => changeProduct()} busy={starting} error={checkoutError} />
           ) : (
-            <>
-              {data?.error && (
-                <div className="mt-4 rounded-xl border border-amber-300/40 p-4">
-                  <p role="alert" className="text-sm text-amber-100">{data.error}</p>
-                  <button type="button" onClick={() => setAttempt(value => value + 1)} className="mt-2 min-h-[44px] text-sm font-semibold text-emerald-300 underline underline-offset-4">Try again</button>
-                </div>
-              )}
-              {product && <PaymentMethodPicker product={product} providers={providers} selected={selected}
-                onChange={provider => { key.current = undefined; setCheckoutError(null); setPreferredProvider(provider); }}
-                onContinue={() => void handleCheckout()} onBack={() => changeProduct()} busy={starting} error={checkoutError} />}
+            <div className="mt-5 rounded-xl border border-slate-600 bg-[#0d1626] p-4">
+              <h3 className="font-bold">{product.name}</h3>
+              <p className="mt-1 text-sm text-slate-300">{formatPrice(product.price_amount, product.currency)} · {product.duration_days} {product.duration_days === 1 ? 'day' : 'days'} of access</p>
+              <p className="mt-3 text-sm text-slate-200">Create an account to buy this pass, or sign in if you already have one.</p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Link to={{ search: accountParams.toString(), hash: '#account' }} className={action}>Create an account</Link>
+                <Link to={{ search: signInSearch, hash: '#account' }} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-emerald-300 underline underline-offset-4">Sign in</Link>
+              </div>
+              <button type="button" onClick={() => changeProduct()} className="mt-2 min-h-[44px] text-sm font-semibold text-emerald-300 underline underline-offset-4">Choose a different pass</button>
+            </div>
+          ))}
 
-              {data?.products?.length === 0 && (
-                <p role="status" className="mt-5 text-sm text-slate-300">No passes are on sale right now.</p>
-              )}
-              {!product && data?.products && data.products.length > 0 && (
-                <ul className="mt-4 divide-y divide-slate-700">
-                  {data.products.map(product => (
-                    <li key={product.code} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
-                      <div className="flex min-w-0 flex-[1_1_13rem] items-center gap-3">
-                        <svg aria-hidden="true" className="h-9 w-9 shrink-0 rounded-lg bg-emerald-300/10 p-2 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-                          <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18" />
-                        </svg>
-                        <div className="min-w-0 break-words">
-                          <h3 className="font-bold">{product.name}</h3>
-                          <p className="text-sm text-slate-300">{product.duration_days} {product.duration_days === 1 ? 'day' : 'days'} of access</p>
-                        </div>
-                      </div>
-                      <div className="flex flex-[1_1_auto] flex-wrap items-center justify-between gap-3 sm:flex-initial">
-                        <p className="text-lg font-extrabold tabular-nums">{formatPrice(product.price_amount, product.currency)}</p>
-                        <button type="button" aria-label={`Choose ${product.name}`}
-                          onClick={() => changeProduct(product.code)} className={action}>Choose pass</button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
+          {products?.length === 0 && (
+            <p role="status" className="mt-5 text-sm text-slate-300">No passes are on sale right now.</p>
+          )}
+          {!product && products && products.length > 0 && (
+            <ul className="mt-4 divide-y divide-slate-700">
+              {products.map(product => (
+                <li key={product.code} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
+                  <div className="flex min-w-0 flex-[1_1_13rem] items-center gap-3">
+                    <svg aria-hidden="true" className="h-9 w-9 shrink-0 rounded-lg bg-emerald-300/10 p-2 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                      <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 10h18" />
+                    </svg>
+                    <div className="min-w-0 break-words">
+                      <h3 className="font-bold">{product.name}</h3>
+                      <p className="text-sm text-slate-300">{product.duration_days} {product.duration_days === 1 ? 'day' : 'days'} of access</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-[1_1_auto] flex-wrap items-center justify-between gap-3 sm:flex-initial">
+                    <p className="text-lg font-extrabold tabular-nums">{formatPrice(product.price_amount, product.currency)}</p>
+                    <button type="button" aria-label={`Choose ${product.name}`}
+                      onClick={() => changeProduct(product.code)} className={action}>Choose pass</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
 

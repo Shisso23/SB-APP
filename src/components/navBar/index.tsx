@@ -10,6 +10,8 @@ export default function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { pathname, search, hash, state } = location;
+  const accountParams = new URLSearchParams(search);
+  const buyingPass = /^\/access\/?$/i.test(pathname) && accountParams.has("product");
   const { user, initialising } = useAuth();
   const account = React.useRef<HTMLDetailsElement>(null);
   const accountToggle = React.useRef<HTMLElement>(null);
@@ -127,7 +129,9 @@ export default function Navbar() {
                   <span aria-hidden="true">⌄</span>
                 </summary>
                 <div className="mt-2 rounded-xl border border-slate-600 bg-[#152136] p-4 shadow-lg lg:absolute lg:right-0 lg:w-80">
-                  <SignInScreen onSignedIn={closeSignIn} initialMode={hash === "#account" && new URLSearchParams(search).get("join") === "1" ? "register" : "sign-in"} />
+                  <SignInScreen onSignedIn={closeSignIn}
+                    onRegistered={buyingPass ? closeSignIn : undefined}
+                    initialMode={hash === "#account" && accountParams.get("join") === "1" ? "register" : "sign-in"} />
                 </div>
               </details>
             </li>

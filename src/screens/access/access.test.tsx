@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 jest.mock('../../services/access', () => {
@@ -98,13 +98,25 @@ describe('AccessPassesScreen', () => {
     expect(screen.getByRole('button', { name: 'Choose 30-Day Predictions Pass' })).toBeEnabled();
   });
 
-  it('keeps the public results available and offers sign-in before a guest can buy a pass', () => {
+  it('lets guests see prices and prompts for an account after they choose a pass', async () => {
     mockAuth.user = null;
+    productsMock.mockResolvedValue({ data: { products: [product] } });
+    meMock.mockResolvedValue({ data: noAccess });
     renderAt('/access', <AccessPassesScreen />);
     expect(screen.getByRole('link', { name: 'Explore free daily picks and results' })).toHaveAttribute('href', '/history');
-    expect(screen.getByRole('link', { name: 'Sign in to view passes' })).toHaveAttribute('href', '/access#account');
-    expect(productsMock).not.toHaveBeenCalled();
+    const choose = await screen.findByRole('button', { name: 'Choose 30-Day Predictions Pass' });
+    expect(screen.getByText('R99.00')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(meMock).not.toHaveBeenCalled();
+
+    fireEvent.click(choose);
+    expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/access?product=pxi-30d&join=1#account');
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/access?product=pxi-30d#account');
+    expect(screen.queryByRole('button', { name: 'Continue to PayFast' })).not.toBeInTheDocument();
     expect(checkoutMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a different pass' }));
+    expect(screen.getByRole('button', { name: 'Choose 30-Day Predictions Pass' })).toBeVisible();
   });
 
   it('renders every configured pass using the catalogue values', async () => {

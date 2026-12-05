@@ -34,7 +34,11 @@ const describeAuthError = (error: unknown, registering: boolean): string => {
 
 type AccountMode = 'sign-in' | 'register';
 
-const SignInScreen: React.FC<{ onSignedIn: () => void; initialMode?: AccountMode }> = ({ onSignedIn, initialMode = 'sign-in' }) => {
+const SignInScreen: React.FC<{
+  onSignedIn: () => void;
+  onRegistered?: () => void;
+  initialMode?: AccountMode;
+}> = ({ onSignedIn, onRegistered, initialMode = 'sign-in' }) => {
   const { user, initialising, markSignedOut } = useAuth();
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -68,14 +72,17 @@ const SignInScreen: React.FC<{ onSignedIn: () => void; initialMode?: AccountMode
       } else {
         const registered = await registerWithEmail(email.trim(), password);
         setRegistration(undefined);
+        setPhone('');
         if (normalizedPhone) {
           try {
             await updateAccountPhone(registered.uid, normalizedPhone);
           } catch {
             setRegistration({ uid: registered.uid, phone: normalizedPhone });
+            setPassword('');
+            return;
           }
         }
-        setPhone('');
+        onRegistered?.();
       }
       setPassword('');
     } catch (caught) {

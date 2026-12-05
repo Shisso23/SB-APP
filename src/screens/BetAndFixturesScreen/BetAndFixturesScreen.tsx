@@ -1936,10 +1936,11 @@ const BetAndFixturesScreen: React.FC = () => {
                 <p className="mt-1 text-sm text-slate-200">An active prediction pass is required to create a shortlist for your preferred leagues.</p>
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Link to={signedIn ? '/access' : '#account'} state={signedIn ? { reason: 'premium-required' } : undefined}
+                <Link to="/access" state={{ reason: 'premium-required' }}
                   className="inline-flex min-h-[44px] items-center rounded-lg bg-emerald-300 px-4 text-sm font-bold text-slate-900 hover:bg-emerald-200">
-                  {signedIn ? 'View access passes' : 'Sign in'}
+                  View access passes
                 </Link>
+                {!signedIn && <Link to="#account" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-emerald-200 underline underline-offset-4">Sign in</Link>}
                 <Link to="/history" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-emerald-200 underline underline-offset-4">Explore free results</Link>
               </div>
             </section>

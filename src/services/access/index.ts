@@ -1,4 +1,4 @@
-import { apiClient, apiGet } from '../api/client';
+import { apiClient, apiGet, publicGet } from '../api/client';
 import type {
   AccessProductsResponse,
   CheckoutResponse,
@@ -14,7 +14,7 @@ const purchaseEndpoint = (attemptId: number) => `/access/purchases/${attemptId}/
 const meEndpoint = '/me/';
 
 /** List the passes the server is currently selling. */
-export const getAccessProducts = () => apiGet<AccessProductsResponse>(productsEndpoint);
+export const getAccessProducts = () => publicGet<AccessProductsResponse>(productsEndpoint);
 
 /** The provider and product code are the only checkout selections sent by the customer. */
 export const startCheckout = (productCode: string, idempotencyKey: string, provider?: CheckoutProvider) =>

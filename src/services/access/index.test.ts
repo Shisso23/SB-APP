@@ -7,15 +7,17 @@
 jest.mock('../api/client', () => ({
   __esModule: true,
   apiGet: jest.fn(),
+  publicGet: jest.fn(),
   apiClient: { post: jest.fn() },
 }));
 
-import { apiClient } from '../api/client';
+import { apiClient, apiGet, publicGet } from '../api/client';
 import {
   accessStateOf,
   describeBenefits,
   describeRemaining,
   formatPrice,
+  getAccessProducts,
   isAccessActive,
   predictionHorizonOf,
   newIdempotencyKey,
@@ -27,6 +29,12 @@ const post = (apiClient as unknown as { post: jest.Mock }).post;
 
 beforeEach(() => {
   jest.clearAllMocks();
+});
+
+it('loads the catalogue through the public client', async () => {
+  await getAccessProducts();
+  expect(publicGet).toHaveBeenCalledWith('/access/products/');
+  expect(apiGet).not.toHaveBeenCalled();
 });
 
 it('starts checkout with only the product code and an idempotency header', async () => {
