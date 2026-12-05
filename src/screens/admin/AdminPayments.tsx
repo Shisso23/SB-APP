@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { formatPrice, paymentStatusLabel, providerLabel } from '../../services/access';
 import type { AdminPaymentsResponse } from '../../services/admin/types';
 import { getAdminPayments } from '../../services/admin';
+import AdminPaymentGateways from './AdminPaymentGateways';
 import { Badge, Feedback, Pagination, Panel, sastTime } from './admin-ui';
 import useAdminResource from './useAdminResource';
 
@@ -48,6 +49,7 @@ export default function AdminPayments() {
   const load = useCallback(() => getAdminPayments(query.page, query.provider, query.status, query.reference), [query]);
   const { data, error, loading } = useAdminResource(JSON.stringify({ query, revision }), load);
   return <>
+    <AdminPaymentGateways />
     {data?.conversion_summary && <ConversionSummary summary={data.conversion_summary} />}
     {data && !data.conversion_summary && <dl className="ax-metrics" aria-label="Gross successful payments by provider">
       {data.revenue_by_provider.map(row => (

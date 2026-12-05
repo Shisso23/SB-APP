@@ -119,6 +119,18 @@ describe('AccessPassesScreen', () => {
     expect(screen.getByRole('button', { name: 'Choose 30-Day Predictions Pass' })).toBeVisible();
   });
 
+  it('shows checkout is unavailable to guests when no gateways are offered', async () => {
+    mockAuth.user = null;
+    productsMock.mockResolvedValue({ data: { products: [product], checkout_providers: [] } });
+    renderAt('/access', <AccessPassesScreen />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose 30-Day Predictions Pass' }));
+    expect(screen.getByText('Checkout is currently unavailable.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(checkoutMock).not.toHaveBeenCalled();
+  });
+
   it('renders every configured pass using the catalogue values', async () => {
     const catalogue = [
       { ...product, code: 'day', name: 'Day Pass', duration_days: 1, price_amount: '23.45' },

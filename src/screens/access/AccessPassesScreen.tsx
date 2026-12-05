@@ -189,7 +189,7 @@ const AccessPassesScreen: React.FC = () => {
           )}
           {product && (initialising ? (
             <p role="status" className="mt-5 text-sm text-slate-300">Checking your session…</p>
-          ) : uid ? (
+          ) : uid || providers.length === 0 ? (
             <PaymentMethodPicker product={product} providers={providers} selected={selected}
               onChange={provider => { key.current = undefined; setCheckoutError(null); setPreferredProvider(provider); }}
               onContinue={() => void handleCheckout()} onBack={() => changeProduct()} busy={starting} error={checkoutError} />

@@ -18,7 +18,7 @@ import type { User } from 'firebase/auth';
 import AdminScreen from './AdminScreen';
 import * as service from '../../services/admin';
 import { ApiRequestError, apiGet } from '../../services/api/client';
-import type { AdminJob, CoverageResponse, LeagueCoverage, ManualBetListPreview } from '../../services/admin/types';
+import type { AdminJob, AdminPaymentGateway, CoverageResponse, LeagueCoverage, ManualBetListPreview } from '../../services/admin/types';
 import { AuthProvider } from '../../services/auth/AuthProvider';
 import * as official from '../../services/official';
 import { subscribeToAuthChanges } from '../../services/auth/firebase';
@@ -32,6 +32,10 @@ const mocked = service as jest.Mocked<typeof service>;
 const mockedSubscribe = subscribeToAuthChanges as jest.MockedFunction<typeof subscribeToAuthChanges>;
 const adminUser = { uid: 'admin' } as User;
 const otherUser = { uid: 'other' } as User;
+const enabledGateways: AdminPaymentGateway[] = [
+  { provider: 'payfast', enabled: true, configured: true },
+  { provider: 'ozow', enabled: true, configured: true },
+];
 let authListener: (user: User | null) => void;
 
 const league = (overrides: Partial<LeagueCoverage> = {}): LeagueCoverage => ({
@@ -121,6 +125,7 @@ beforeEach(() => {
   mocked.getAdminCoverage.mockResolvedValue({ data: coverageOf([league()]) } as never);
   mocked.getAdminJobs.mockResolvedValue({ data: { jobs: [] } } as never);
   mocked.getAdminAccessProducts.mockResolvedValue({ data: { products: [], minimumPrice: '5.00' } } as never);
+  mocked.getAdminPaymentGateways.mockResolvedValue({ data: { gateways: enabledGateways } } as never);
   mocked.getAdminUsers.mockResolvedValue({
     data: { page: 1, pageSize: 25, total: 0, totalPages: 1, users: [] },
   } as never);
@@ -683,6 +688,27 @@ describe('admin workspace navigation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save league scope' }));
     await waitFor(() => expect(mocked.saveAdminSchedule).toHaveBeenLastCalledWith(expect.any(String), []));
     expect(screen.getByText('04:00 SAST')).toBeInTheDocument();
+  });
+
+  it('turns gateways off and back on independently from the Payments page', async () => {
+    mocked.getAdminPayments.mockResolvedValue({ data: { count: 0, revenue_by_provider: [], results: [] } } as never);
+    mocked.setAdminPaymentGatewayEnabled
+      .mockResolvedValueOnce({ data: { gateways: [{ ...enabledGateways[0], enabled: false }, enabledGateways[1]] } } as never)
+      .mockResolvedValueOnce({ data: { gateways: enabledGateways } } as never)
+      .mockRejectedValueOnce(new Error('offline'));
+    renderScreen('payments');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off PayFast' }));
+    expect(mocked.setAdminPaymentGatewayEnabled).toHaveBeenLastCalledWith('payfast', false);
+    const turnOnPayFast = await screen.findByRole('button', { name: 'Turn on PayFast' });
+    expect(screen.getByRole('button', { name: 'Turn off Ozow' })).toBeEnabled();
+    await userEvent.click(turnOnPayFast);
+    expect(mocked.setAdminPaymentGatewayEnabled).toHaveBeenLastCalledWith('payfast', true);
+    expect(await screen.findByRole('button', { name: 'Turn off PayFast' })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off Ozow' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update Ozow');
+    expect(screen.getByRole('button', { name: 'Turn off Ozow' })).toBeEnabled();
   });
 
   it('filters transactions by provider and status while showing verification, grant and references', async () => {

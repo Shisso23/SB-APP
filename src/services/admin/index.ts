@@ -10,8 +10,10 @@
  */
 import { apiClient, apiGet } from '../api/client';
 import type { OfficialHistoryVisibility } from '../official/types';
+import type { CheckoutProvider } from '../access/types';
 import type {
   AdminAccessProduct,
+  AdminPaymentGatewaysResponse,
   AdminPaymentsResponse,
   AdminAccessProductsResponse,
   AdminJobDetail,
@@ -32,6 +34,7 @@ import type {
 
 const base = '/admin/';
 const historyVisibilityEndpoint = `${base}official/history-visibility/`;
+const paymentGatewaysEndpoint = `${base}payment-gateways/`;
 
 export const getAdminHistoryVisibility = () =>
   apiGet<OfficialHistoryVisibility>(historyVisibilityEndpoint);
@@ -59,6 +62,12 @@ export const getAdminUsers = (page = 1, pageSize = 25, search = '') => {
 
 export const getAdminPayments = (page: number, provider: string, status: string, reference: string) =>
   apiGet<AdminPaymentsResponse>(`${base}payments/`, { params: { page, provider, status, reference } });
+
+export const getAdminPaymentGateways = () =>
+  apiGet<AdminPaymentGatewaysResponse>(paymentGatewaysEndpoint);
+
+export const setAdminPaymentGatewayEnabled = (provider: CheckoutProvider, enabled: boolean) =>
+  apiClient.patch<AdminPaymentGatewaysResponse>(paymentGatewaysEndpoint, { provider, enabled });
 
 export const grantAdminUserAccess = (userId: number, input: {
   requestId: string;

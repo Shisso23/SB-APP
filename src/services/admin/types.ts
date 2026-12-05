@@ -1,4 +1,4 @@
-import type { PaymentPage, PurchaseStatusResponse } from '../access/types';
+import type { CheckoutProvider, PaymentPage, PurchaseStatusResponse } from '../access/types';
 /**
  * Administrative API types.
  *
@@ -286,6 +286,16 @@ export interface AdminPayment extends PurchaseStatusResponse {
     campaign: Record<string, string>;
     test_mode: boolean;
   }[];
+}
+
+export interface AdminPaymentGateway {
+  provider: CheckoutProvider;
+  enabled: boolean;
+  configured: boolean;
+}
+
+export interface AdminPaymentGatewaysResponse {
+  gateways: AdminPaymentGateway[];
 }
 
 export interface AdminPaymentsResponse extends PaymentPage<AdminPayment> {
