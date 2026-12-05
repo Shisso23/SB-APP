@@ -56,6 +56,8 @@ import { marketDisplayLabel } from '../../services/predictions/market-label';
 import { FORECAST_HIGHLIGHTS, ForecastId, LEGACY_FORECAST_IDS, forecastProbability, visibleForecastPrediction } from '../../config/forecast-highlights';
 import { ProbabilityTrack } from './ProbabilityTrack';
 import { ForecastHighlight } from './ForecastHighlight';
+import ForecastFilters, { filterMarkets, isHighlighted, marketFilterLabel } from './ForecastFilters';
+import type { FilterMarket, FixtureFilter } from './ForecastFilters';
 import { PredictionLoader, WorkspaceRestoreLoader } from './PredictionLoader';
 import prepareLeagueForecasts from './prepareLeagueForecasts';
 import { SuggestedBetList } from './SuggestedBetList';
@@ -628,6 +630,9 @@ const BetAndFixturesScreen: React.FC = () => {
   const [isLeaguesByCountryCollapsed, setIsLeaguesByCountryCollapsed] = useState(true);
   const [isBetOptionsCollapsed, setIsBetOptionsCollapsed] = useState(true);
   const [expandedForecasts, setExpandedForecasts] = useState<Record<string, boolean>>({});
+  const [fixtureFilter, setFixtureFilter] = useState<FixtureFilter>('all');
+
+  useEffect(() => { setFixtureFilter('all'); }, [user?.uid]);
 
   const [selectedOptions, setSelectedOptions] = useState<betOptionModel[]>(betOptions);
   const [predictionMode, setPredictionMode] = useState<PredictionMode>(readPredictionMode);
@@ -869,6 +874,7 @@ const BetAndFixturesScreen: React.FC = () => {
     }
     setPredictedFixtures([]);
     setExpandedForecasts({});
+    setFixtureFilter('all');
     setGroupedData({});
     setEnginePredictions({});
     setSavedLeagues([]);
@@ -1824,20 +1830,33 @@ const BetAndFixturesScreen: React.FC = () => {
   const currentHighlights = highlightResult?.predictions === highlightInputs ? highlightResult : undefined;
   const highlightsLoading = analysisReady && !currentHighlights;
 
-  const orderedForecastIds = useMemo(() => {
+  const forecastIndex = useMemo(() => {
     const highlighted: string[] = [];
     const remaining: string[] = [];
+    const byMarket = new Map<FilterMarket, Set<string>>(filterMarkets.map(market => [market, new Set()]));
     for (const prediction of visibleForecasts) {
-      const fixtureId = prediction.fixture.fixture.id;
-      const markets = currentHighlights?.matches[fixtureId];
-      const hasHighlight = markets && Object.values(markets).some(({ level }) => level === 'suggested' || level === 'strong');
-      (hasHighlight ? highlighted : remaining).push(String(fixtureId));
+      const fixtureId = String(prediction.fixture.fixture.id);
+      const markets = currentHighlights?.matches[Number(fixtureId)];
+      if (markets && Object.values(markets).some(isHighlighted)) {
+        highlighted.push(fixtureId);
+        for (const market of filterMarkets) {
+          if (isHighlighted(markets[market])) byMarket.get(market)?.add(fixtureId);
+        }
+      } else {
+        remaining.push(fixtureId);
+      }
     }
-    return [...highlighted, ...remaining];
+    return { ordered: [...highlighted, ...remaining], highlighted, byMarket };
   }, [visibleForecasts, currentHighlights]);
-  const displayedFixtureIds = predictionMode === 'legacy'
+  const allFixtureIds = predictionMode === 'legacy'
     ? Object.keys(groupedData).filter(id => currentFixtures.some(fixture => fixture.fixture.id === Number(id)))
-    : orderedForecastIds;
+    : forecastIndex.ordered;
+  const filterStatus = currentHighlights?.error ? 'unavailable' : currentHighlights ? 'ready' : 'loading';
+  const displayedFixtureIds = useMemo(() => {
+    if (predictionMode !== 'statistical' || filterStatus !== 'ready' || fixtureFilter === 'all') return allFixtureIds;
+    if (fixtureFilter === 'highlighted') return forecastIndex.highlighted;
+    return allFixtureIds.filter(id => fixtureFilter.some(market => forecastIndex.byMarket.get(market)?.has(id)));
+  }, [allFixtureIds, filterStatus, fixtureFilter, forecastIndex, predictionMode]);
 
 
   // Saved versions are kept for review. When one supersedes or expires before
@@ -1915,7 +1934,7 @@ const BetAndFixturesScreen: React.FC = () => {
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
             Choose up to {MAX_BATCH} leagues, generate predictions, then review the match probabilities. Add more leagues to build on the results you already have.
           </p>
-          {!!displayedFixtureIds.length && <a href="#prediction-results" className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold text-emerald-300 underline underline-offset-4">Jump to predictions</a>}
+          {!!allFixtureIds.length && <a href="#prediction-results" className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold text-emerald-300 underline underline-offset-4">Jump to predictions</a>}
 
           {showPredictionGuide && hasPredictionAccess === true && (
             <aside aria-label="How to run predictions" className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-slate-700 bg-[#152136] px-4 py-3">
@@ -2118,7 +2137,7 @@ const BetAndFixturesScreen: React.FC = () => {
               <h2 id="prediction-results" tabIndex={-1} className="scroll-mt-4 text-2xl font-extrabold tracking-tight">Your predictions</h2>
               <p className="mt-1 text-sm text-slate-300">{predictionRangeLabel}</p>
             </div>
-            {hasPredictionAccess && (displayedFixtureIds.length > 0 || feedback) && (
+            {hasPredictionAccess && (allFixtureIds.length > 0 || feedback) && (
               <button type="button" onClick={addMoreLeagues} disabled={loadingBatch}
                 className="min-h-[44px] rounded-lg border border-emerald-300/60 px-4 text-sm font-bold text-emerald-200 hover:bg-emerald-300/10 disabled:opacity-50">
                 <span aria-hidden="true">+ </span>Add More Leagues
@@ -2139,7 +2158,7 @@ const BetAndFixturesScreen: React.FC = () => {
             <button type="button" onClick={() => { setWorkspaceError(''); setRestoreAttempt(value => value + 1); }} className="ml-3 underline">Retry access and saved predictions</button>
           </div>}
           {loadingBatch && <div ref={predictionLoaderRef} className="scroll-mt-4">
-            <PredictionLoader leagueCount={requestLeagueCount} statistical={predictionMode === 'statistical'} hasPreviousForecasts={displayedFixtureIds.length > 0} leagueProgress={Object.values(leagueProgress)} />
+            <PredictionLoader leagueCount={requestLeagueCount} statistical={predictionMode === 'statistical'} hasPreviousForecasts={allFixtureIds.length > 0} leagueProgress={Object.values(leagueProgress)} />
           </div>}
           <LeagueLoadErrors failures={Object.values(failedLeagueLoads)} warnings={fixtureLoadWarnings}
             loading={loadingBatch} retryingIds={retryingLeagueIds} onRetry={failures => handleBet(true, failures)} />
@@ -2174,12 +2193,21 @@ const BetAndFixturesScreen: React.FC = () => {
           />}
           <details open aria-busy={loadingBatch || workspaceRestoring} className="rounded-2xl border border-slate-700 bg-[#152136] p-4">
             <summary className="cursor-pointer py-2 text-base font-bold text-white">
-              {predictionMode === 'statistical' ? 'All forecasts and market details' : 'Legacy fixture results'} · {workspaceRestoring && displayedFixtureIds.length === 0 ? 'Loading…' : `${displayedFixtureIds.length} fixtures`}
+              {predictionMode === 'statistical' ? 'All forecasts and market details' : 'Legacy fixture results'} · {workspaceRestoring && allFixtureIds.length === 0 ? 'Loading…' : `${allFixtureIds.length} fixtures`}
             </summary>
             <div className="mb-3 flex justify-end">
               <button type="button" onClick={clearPredictions} disabled={loadingBatch || clearingPredictions || !cacheReady || predictionMode === 'statistical' && !workspaceReady}
                 className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50">Clear predictions</button>
             </div>
+            {predictionMode === 'statistical' && allFixtureIds.length > 0 && <ForecastFilters
+              value={fixtureFilter}
+              onChange={setFixtureFilter}
+              total={allFixtureIds.length}
+              shown={displayedFixtureIds.length}
+              highlighted={forecastIndex.highlighted.length}
+              byMarket={forecastIndex.byMarket}
+              status={filterStatus}
+            />}
             {displayedFixtureIds.length > 0 && (
               <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Forecast expansion controls">
                 <button type="button" onClick={() => setExpandedForecasts(previous => ({ ...previous, ...Object.fromEntries(displayedFixtureIds.map(id => [id, true])) }))}
@@ -2188,14 +2216,14 @@ const BetAndFixturesScreen: React.FC = () => {
                   className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700">Collapse all</button>
               </div>
             )}
-            {displayedFixtureIds.length === 0 && (loadingBatch || workspaceRestoring) ? (
+            {allFixtureIds.length === 0 && (loadingBatch || workspaceRestoring) ? (
               <div aria-hidden="true" className="space-y-3 py-3">
                 {[0, 1, 2].map(row => <div key={row} className="rounded-xl border border-slate-700/60 bg-slate-900 p-4 motion-safe:animate-pulse">
                   <div className="mb-3 h-3 w-2/5 rounded bg-slate-700" />
                   <div className="grid grid-cols-3 gap-2">{[0, 1, 2].map(cell => <div key={cell} className="h-12 rounded bg-slate-800" />)}</div>
                 </div>)}
               </div>
-            ) : displayedFixtureIds.length === 0 ? (
+            ) : allFixtureIds.length === 0 ? (
               <div className="grid place-items-center py-16 text-sm text-slate-400">
                 {Object.keys(failedLeagueLoads).length > 0 || fixtureLoadWarnings.length > 0 ? (
                   <p className="max-w-xl text-center text-sm text-slate-200">Some data could not be loaded. See the notice and retry controls above.</p>
@@ -2207,6 +2235,14 @@ const BetAndFixturesScreen: React.FC = () => {
                   hasPredictionAccess ? 'Select leagues and generate predictions to see match forecasts here.' : 'Match forecasts appear here when you generate predictions with an active pass.'
                 )}
               </div>
+            ) : displayedFixtureIds.length === 0 ? (
+              <div className="grid justify-items-center gap-2 rounded-xl border border-dashed border-slate-600 bg-[#0d1626] px-4 py-9 text-center">
+                <p className="text-sm font-semibold text-slate-200">No fixtures match these highlights.</p>
+                <button type="button" onClick={() => setFixtureFilter('all')}
+                  className="min-h-[44px] rounded-lg px-3 text-sm font-semibold text-emerald-200 underline underline-offset-4 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300">
+                  Show all fixtures
+                </button>
+              </div>
             ) : (
               <div className="space-y-3">
                 {displayedFixtureIds.map((fixtureId) => {
@@ -2217,6 +2253,8 @@ const BetAndFixturesScreen: React.FC = () => {
                   const expanded = expandedForecasts[fixtureId] === true;
                   const finalScore = currentFixture.fixture.status.short === 'FT' ? currentFixture.score?.fulltime : null;
                   const matchLabel = `${currentFixture.teams.home.name} vs ${currentFixture.teams.away.name}`;
+                  const matchingMarkets = enginePrediction && filterStatus === 'ready' && Array.isArray(fixtureFilter)
+                    ? fixtureFilter.filter(market => forecastIndex.byMarket.get(market)?.has(fixtureId)) : [];
 
                   return (
                     <article key={fixtureId} className="rounded-xl border border-slate-700 bg-[#0d1626] p-4">
@@ -2235,6 +2273,13 @@ const BetAndFixturesScreen: React.FC = () => {
                           <span className="min-w-0 break-words">{currentFixture.teams.away.name}</span>
                         </span>
                       </h3>
+                      {matchingMarkets.length > 0 && <ul aria-label="Matching highlights" className="mt-2 flex flex-wrap gap-1.5">
+                        {matchingMarkets.map(market => (
+                          <li key={market} className="rounded-full border border-emerald-300/30 bg-emerald-300/10 px-2 py-0.5 text-xs font-medium text-emerald-100">
+                            {marketFilterLabel(market)}
+                          </li>
+                        ))}
+                      </ul>}
                       {savedOnly && <p className="mt-2 text-xs text-slate-300">Saved forecast · for review</p>}
                       {finalScore && Number.isFinite(finalScore.home) && Number.isFinite(finalScore.away) && (
                         <p className="mt-2 text-sm font-bold text-slate-200">Final score · {finalScore.home}–{finalScore.away}</p>

@@ -639,7 +639,7 @@ it('restores the shortlist from the latest eligible version without replacing th
   expect(post.mock.calls.filter(([path]) => path === '/predictions/bet-list/')).toHaveLength(1);
 });
 
-it('orders matches with any server highlight first and retains every match in its original group order', async () => {
+it('orders highlighted fixtures and filters published highlights locally by market', async () => {
   const kickoff = Date.now() + 3_600_000;
   const day = businessDate.format(kickoff);
   const fixtures = [1001, 1002, 1003, 1004];
@@ -667,6 +667,11 @@ it('orders matches with any server highlight first and retains every match in it
       markets: {
         under_1_5: { level: providerFixtureId === 1004 ? 'strong' : 'none', probability: .81, preference: preferenceWire('under_1_5') },
         over_1_5: { level: providerFixtureId === 1002 ? 'suggested' : 'none', probability: .85, preference: preferenceWire('over_1_5') },
+        over_2_5: { level: providerFixtureId === 1002 ? 'suggested' : 'none', probability: .78, preference: preferenceWire('over_2_5') },
+        home_win: { level: providerFixtureId === 1004 ? 'strong' : 'none', probability: .75, preference: preferenceWire('home_win') },
+        home_or_draw: { level: providerFixtureId === 1002 ? 'suggested' : 'none', probability: .83, preference: preferenceWire('home_or_draw') },
+        away_or_draw: { level: providerFixtureId === 1004 ? 'strong' : 'none', probability: .92, preference: preferenceWire('away_or_draw') },
+        total_0_3: { level: providerFixtureId === 1004 ? 'strong' : 'none', probability: .92, preference: preferenceWire('total_0_3') },
       },
     })) } };
   });
@@ -678,8 +683,51 @@ it('orders matches with any server highlight first and retains every match in it
     .map(heading => heading.textContent?.match(/Home \d+/)?.[0]);
   expect(homeTeamsInOrder()).toEqual(['Home 1001', 'Home 1002', 'Home 1003', 'Home 1004']);
 
+  const toggle = within(forecasts).getByRole('button', { name: 'Filter fixtures' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(within(forecasts).queryByRole('button', { name: /^Any highlight/ })).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const filterOption = (name: RegExp) => within(forecasts).getByRole('button', { name });
+  expect(filterOption(/^Any highlight/)).toBeDisabled();
+
   await act(async () => { releaseHighlights(); });
   await waitFor(() => expect(homeTeamsInOrder()).toEqual(['Home 1002', 'Home 1004', 'Home 1001', 'Home 1003']));
+  const getCalls = get.mock.calls.length;
+  const postCalls = post.mock.calls.length;
+
+  fireEvent.click(filterOption(/^Any highlight 2 fixtures/));
+  expect(homeTeamsInOrder()).toEqual(['Home 1002', 'Home 1004']);
+  fireEvent.click(filterOption(/^Over 2.5 goals 1 fixture/));
+  expect(homeTeamsInOrder()).toEqual(['Home 1002']);
+  expect(within(forecasts).getByRole('list', { name: 'Matching highlights' })).toHaveTextContent('Over 2.5 goals');
+
+  fireEvent.click(filterOption(/^Home win 1 fixture/));
+  expect(homeTeamsInOrder()).toEqual(['Home 1002', 'Home 1004']);
+  expect(within(toggle).getByText('2 markets selected · 2 of 4 fixtures')).toBeVisible();
+  fireEvent.click(toggle);
+  expect(filterOption(/^Clear filters$/)).toBeVisible();
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(homeTeamsInOrder()).toEqual(['Home 1002', 'Home 1004']);
+  fireEvent.click(filterOption(/^Clear filters$/));
+  expect(homeTeamsInOrder()).toEqual(['Home 1002', 'Home 1004', 'Home 1001', 'Home 1003']);
+
+  fireEvent.click(toggle);
+  fireEvent.click(filterOption(/^Under 3.5 goals 0 fixtures/));
+  expect(within(forecasts).getByText('No fixtures match these highlights.')).toBeVisible();
+  expect(within(forecasts).queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+  fireEvent.click(filterOption(/^Show all fixtures$/));
+  expect(homeTeamsInOrder()).toEqual(['Home 1002', 'Home 1004', 'Home 1001', 'Home 1003']);
+  const homeOrDraw = filterOption(/^Home or Draw \(1X\) 1 fixture$/);
+  const awayOrDraw = filterOption(/^Away or Draw \(X2\) 1 fixture$/);
+  fireEvent.click(homeOrDraw);
+  expect(homeTeamsInOrder()).toEqual(['Home 1002']);
+  fireEvent.click(awayOrDraw);
+  expect(homeTeamsInOrder()).toEqual(['Home 1002', 'Home 1004']);
+  fireEvent.click(homeOrDraw);
+  expect(homeTeamsInOrder()).toEqual(['Home 1004']);
+  expect(get).toHaveBeenCalledTimes(getCalls);
+  expect(post).toHaveBeenCalledTimes(postCalls);
 });
 
 it('restores valid backend forecasts even when the browser snapshot has expired', async () => {
