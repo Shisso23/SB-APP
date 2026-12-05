@@ -277,8 +277,29 @@ export interface AdminPayment extends PurchaseStatusResponse {
   verification_checked_at: string | null;
   failed_at: string | null;
   ozow_environment: '' | 'staging' | 'production';
+  checkout_is_test?: boolean | null;
+  meta_delivery?: {
+    event: string;
+    state: string;
+    tries: number;
+    last_result: string;
+    campaign: Record<string, string>;
+    test_mode: boolean;
+  }[];
 }
 
 export interface AdminPaymentsResponse extends PaymentPage<AdminPayment> {
   revenue_by_provider: { provider: string; currency: string; payments: number; amount: string }[];
+  conversion_summary?: {
+    days: number;
+    new_customer_accounts: number;
+    checkouts: number;
+    checkout_purchases: number;
+    paid_purchases: number;
+    purchase_rate: number | null;
+    purchases_by_pass_and_provider: {
+      product_code: string; product_name: string; provider: string; currency: string; count: number; revenue: string;
+    }[];
+    delivery_by_event: { event_name: string; state: string; count: number }[];
+  };
 }

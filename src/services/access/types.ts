@@ -5,6 +5,8 @@
  * NEVER authored in the frontend: this file only describes their shape.
  */
 
+import type { MetaCheckoutEvent } from '../meta/pixel';
+
 /** One purchasable pass, as configured server-side in `AccessProduct`. */
 export interface AccessProduct {
   code: string;
@@ -55,6 +57,7 @@ interface HostedCheckoutResponse {
   amount: string;
   currency: string;
   process_url: string;
+  meta_checkout?: MetaCheckoutEvent;
 }
 
 export type CheckoutResponse = HostedCheckoutResponse & (

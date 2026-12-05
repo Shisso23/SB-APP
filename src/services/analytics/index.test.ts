@@ -32,3 +32,10 @@ test('does not count a signed-in visit as anonymous when its token is unavailabl
   await recordVisitorPageView('/history', { getIdToken: jest.fn().mockRejectedValue(new Error('Token unavailable')) });
   expect(post).not.toHaveBeenCalled();
 });
+
+it('keeps advertising attribution out of the independent visitor record', async () => {
+  await recordVisitorPageView('/access?product=daily&fbclid=ad-click&utm_source=facebook');
+  expect(post).toHaveBeenLastCalledWith('/analytics/visitor/', expect.objectContaining({
+    pagePath: '/access?product=daily',
+  }), undefined);
+});

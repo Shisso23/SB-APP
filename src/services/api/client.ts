@@ -12,6 +12,7 @@
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 
 import { apiConfig } from '../../config/api';
+import { metaContextHeader } from '../meta/preferences';
 import { getReferralTicket } from '../referrals/attribution';
 import { EnvelopeResponse } from './types';
 import { forceRefreshIdToken, notifySessionExpired, requireIdToken, SessionExpiredError, SignInRequiredError } from './session';
@@ -58,6 +59,8 @@ apiClient.interceptors.request.use(async (request) => {
   request.headers.Authorization = `Bearer ${token}`;
   const referral = getReferralTicket();
   if (referral) request.headers['X-Referral-Ticket'] = referral;
+  const metaContext = metaContextHeader();
+  if (metaContext) request.headers['X-Meta-Context'] = metaContext;
   return request;
 });
 

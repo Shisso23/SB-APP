@@ -15,6 +15,8 @@ import {
   startCheckout,
 } from '../../services/access';
 import type { AccessProduct, CheckoutProvider, MeResponse } from '../../services/access/types';
+import { useAdvertisingConsent } from '../../services/meta/AdvertisingPreferences';
+import { trackCheckout, trackProductView } from '../../services/meta/pixel';
 import PaymentMethodPicker from './PaymentMethodPicker';
 
 const action = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-emerald-300 px-4 py-2.5 text-sm font-bold text-slate-900 hover:bg-emerald-200 disabled:opacity-50';
@@ -85,6 +87,23 @@ const AccessPassesScreen: React.FC = () => {
   const providers = data?.providers ?? [];
   const selected = providers.includes(preferredProvider) ? preferredProvider : providers[0];
   const product = data?.products?.find(item => item.code === params.get('product'));
+  const consent = useAdvertisingConsent();
+  const lastProductView = useRef('');
+  const products = data?.products;
+  const selectedCode = params.get('product');
+  useEffect(() => {
+    if (!consent || (selectedCode && uid && !data)) return;
+    const viewKey = `${consent}:${product?.code ?? 'catalogue'}`;
+    if (lastProductView.current === viewKey) return;
+    const tracked = trackProductView(product ? {
+      content_ids: [product.code], content_name: product.name, content_type: 'product',
+      value: Number(product.price_amount), currency: product.currency,
+    } : {
+      ...(products?.length ? { content_ids: products.map(item => item.code) } : {}),
+      content_name: 'PredictXI access passes', content_type: 'product',
+    });
+    if (tracked) lastProductView.current = viewKey;
+  }, [consent, data, product, products, selectedCode, uid]);
   const changeProduct = (code?: string) => {
     key.current = undefined;
     setCheckoutError(null);
@@ -98,7 +117,10 @@ const AccessPassesScreen: React.FC = () => {
     key.current ??= newIdempotencyKey();
     try {
       const response = await startCheckout(product.code, key.current, selected);
-      if (currentContext.current === checkoutContext) navigate('/access/checkout', { state: { checkout: response.data } });
+      if (currentContext.current === checkoutContext) {
+        trackCheckout(response.data.meta_checkout);
+        navigate('/access/checkout', { state: { checkout: response.data } });
+      }
     } catch (error) {
       if (currentContext.current !== checkoutContext) return;
       const kind = classifyFailure(error);

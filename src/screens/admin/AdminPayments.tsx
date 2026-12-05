@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { formatPrice, paymentStatusLabel, providerLabel } from '../../services/access';
+import type { AdminPaymentsResponse } from '../../services/admin/types';
 import { getAdminPayments } from '../../services/admin';
 import { Badge, Feedback, Pagination, Panel, sastTime } from './admin-ui';
 import useAdminResource from './useAdminResource';
@@ -9,6 +10,37 @@ const filters = [
   ['failed', 'Failed'], ['needs_review', 'Needs review'], ['expired', 'Expired'], ['refunded', 'Refunded'],
 ];
 
+function ConversionSummary({ summary }: { summary: NonNullable<AdminPaymentsResponse['conversion_summary']> }) {
+  return <>
+    <Panel title={`Business conversions · last ${summary.days} days`}>
+      <dl className="ax-metrics">
+        <div className="ax-metric"><dt>Customer accounts created</dt><dd>{summary.new_customer_accounts}</dd></div>
+        <div className="ax-metric"><dt>Live checkouts started</dt><dd>{summary.checkouts}</dd></div>
+        <div className="ax-metric"><dt>Confirmed live purchases</dt><dd>{summary.paid_purchases}</dd></div>
+        <div className="ax-metric"><dt>Checkout conversion rate</dt><dd>{summary.purchase_rate === null ? '—' :
+          new Intl.NumberFormat('en-ZA', { style: 'percent', maximumFractionDigits: 1 }).format(summary.purchase_rate)}</dd>
+          <small>{summary.checkout_purchases} paid from this period’s checkouts</small></div>
+      </dl>
+      {summary.purchases_by_pass_and_provider.length > 0 && <div className="ax-table-wrap">
+        <table className="ax-table">
+          <caption className="text-left font-semibold">Confirmed live payments by pass and provider</caption>
+          <thead><tr><th scope="col">Pass</th><th scope="col">Provider</th><th scope="col">Purchases</th><th scope="col">Revenue</th></tr></thead>
+          <tbody>{summary.purchases_by_pass_and_provider.map(row => <tr key={`${row.product_code}:${row.provider}:${row.currency}`}>
+            <td>{row.product_name}</td><td>{providerLabel(row.provider)}</td><td>{row.count}</td><td>{formatPrice(row.revenue, row.currency)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+    </Panel>
+    <Panel title={`Meta server delivery · last ${summary.days} days`}>
+      {summary.delivery_by_event.length ? <ul className="grid gap-2 sm:grid-cols-2">
+        {summary.delivery_by_event.map(row => <li key={`${row.event_name}:${row.state}`}>
+          {row.event_name} · {row.state} · {row.count}
+        </li>)}
+      </ul> : <p>No production Meta events have been queued in this period.</p>}
+    </Panel>
+  </>;
+}
+
 export default function AdminPayments() {
   const [query, setQuery] = useState({ page: 1, provider: '', status: '', reference: '' });
   const [reference, setReference] = useState('');
@@ -16,7 +48,8 @@ export default function AdminPayments() {
   const load = useCallback(() => getAdminPayments(query.page, query.provider, query.status, query.reference), [query]);
   const { data, error, loading } = useAdminResource(JSON.stringify({ query, revision }), load);
   return <>
-    {data && <dl className="ax-metrics" aria-label="Gross successful payments by provider">
+    {data?.conversion_summary && <ConversionSummary summary={data.conversion_summary} />}
+    {data && !data.conversion_summary && <dl className="ax-metrics" aria-label="Gross successful payments by provider">
       {data.revenue_by_provider.map(row => (
         <div className="ax-metric" key={`${row.provider}:${row.currency}`}>
           <dt>{providerLabel(row.provider)} gross sales</dt>
@@ -60,7 +93,7 @@ export default function AdminPayments() {
               <td><strong>{formatPrice(payment.amount_confirmed ?? payment.amount_expected, payment.currency)}</strong>
                 <p className="ax-muted text-xs">{payment.amount_confirmed ? 'Confirmed' : 'Expected'}</p></td>
               <td><Badge state={payment.status} label={paymentStatusLabel(payment)} />
-                <p className="mt-1 text-xs">{providerLabel(payment.provider)}{payment.ozow_environment === 'staging' && ' · Staging'}</p>
+                <p className="mt-1 text-xs">{providerLabel(payment.provider)}{(payment.checkout_is_test || payment.ozow_environment === 'staging') && ' · Test'}</p>
                 {payment.failure_code && <p className="ax-muted text-xs">{payment.failure_code}</p>}</td>
               <td><strong>{payment.verification_status === 'verified' ? 'Provider verified'
                 : payment.verification_status === 'awaiting_verification' ? 'Awaiting verification' : 'Unverified'}</strong>
@@ -72,7 +105,17 @@ export default function AdminPayments() {
               <td><details><summary className="cursor-pointer font-semibold">View references</summary>
                 <p className="mt-1 break-all text-xs">Merchant · {payment.merchant_reference ?? 'Unavailable'}</p>
                 <p className="break-all text-xs">Provider · {payment.transaction_reference ?? 'Unavailable'}</p>
-              </details></td>
+              </details>
+              {payment.meta_delivery && payment.meta_delivery.length > 0 && <details className="mt-2">
+                <summary className="cursor-pointer font-semibold">Meta delivery</summary>
+                <ul>{payment.meta_delivery.map(event => <li key={event.event} className="mt-1 text-xs">
+                  {event.event} · {event.state}{event.test_mode && ' · Test'} · {Math.max(0, event.tries - 1)} retries
+                  {event.last_result && <p className="ax-muted">{event.last_result.replace(/_/g, ' ')}</p>}
+                  {Object.entries(event.campaign).map(([key, value]) => <p key={key} className="break-all">
+                    {key.replace('utm_', '')} · {value}
+                  </p>)}
+                </li>)}</ul>
+              </details>}</td>
             </tr>)}
           </tbody></table>
         </div>

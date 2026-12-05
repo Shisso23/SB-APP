@@ -15,6 +15,7 @@ import AdminScreen from '../screens/admin/AdminScreen';
 import ReferralLanding from '../screens/referrals/ReferralLanding';
 import ReferralScreen from '../screens/referrals/ReferralScreen';
 import { recordVisitorPageView } from '../services/analytics';
+import AdvertisingPreferences from '../services/meta/AdvertisingPreferences';
 import { useAuth } from '../services/auth/AuthProvider';
 
 const RoutedContent: React.FC = () => {
@@ -46,6 +47,7 @@ const RoutedContent: React.FC = () => {
           {/*            Admin workflow. The server refuses every endpoint behind this route            to a non-staff user; hiding the link is only courtesy.          */}
           <Route path='/admin' element={<AdminScreen />} />
       </Routes>
+      <AdvertisingPreferences />
     </>
   );
 };
