@@ -32,6 +32,7 @@ export interface LeagueCoverage {
 
 export interface AdminStatusResponse {
   isAdmin: boolean;
+  aiResearchEnabled?: boolean;
   /** Membership and admin rights are independent; neither implies the other. */
   isMember: boolean;
   configuredLeagues: number[];

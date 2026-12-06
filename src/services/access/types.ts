@@ -111,6 +111,7 @@ export interface MeResponse {
   firebase_uid: string;
   has_prediction_access: boolean;
   is_admin: boolean;
+  ai_research_enabled?: boolean;
   prediction_horizon_ends_at: string | null;
   prediction_access_starts_at: string | null;
   prediction_access_ends_at: string | null;

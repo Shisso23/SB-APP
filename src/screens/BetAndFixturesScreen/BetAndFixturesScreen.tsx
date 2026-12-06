@@ -48,6 +48,7 @@ import type { MarketOdds, MarketValue, PaperSelection } from '../../prediction-e
 import { PremiumRequiredError, SessionExpiredError, SignInRequiredError } from '../../services/api/client';
 import { describeFailure } from '../../services/api/failures';
 import { useAuth } from '../../services/auth/AuthProvider';
+import AIResearchPanel from '../admin/AIResearchPanel';
 import { getMe, isAccessActive, predictionHorizonOf } from '../../services/access';
 import type { MeResponse } from '../../services/access/types';
 import { getPredictionsByFixture, getHighlightLevels, getPredictionWorkspace, getCurrentPredictionWorkspace, savePredictionWorkspace, clearPredictionWorkspace, SavedPredictionLeague, MarketHighlight, PredictionEnvelopeRow } from '../../services/predictions';
@@ -119,11 +120,12 @@ const PREDICTIONS_CACHE_TTL = PREDICTION_CACHE_TTL;
 const STANDINGS_CACHE_TTL = 1000 * 60 * 60 * 6; // 6 hours
 const PREDICTION_MODE_KEY = 'predictionMode_v1';
 
-type PredictionMode = 'legacy' | 'statistical';
+type PredictionMode = 'legacy' | 'statistical' | 'ai_research';
 
 const readPredictionMode = (): PredictionMode => {
   try {
-    return localStorage.getItem(PREDICTION_MODE_KEY) === 'legacy' ? 'legacy' : 'statistical';
+    const mode = localStorage.getItem(PREDICTION_MODE_KEY);
+    return mode === 'legacy' || mode === 'ai_research' ? mode : 'statistical';
   } catch {
     return 'statistical';
   }
@@ -635,7 +637,12 @@ const BetAndFixturesScreen: React.FC = () => {
   useEffect(() => { setFixtureFilter('all'); }, [user?.uid]);
 
   const [selectedOptions, setSelectedOptions] = useState<betOptionModel[]>(betOptions);
-  const [predictionMode, setPredictionMode] = useState<PredictionMode>(readPredictionMode);
+  const [requestedMode, setPredictionMode] = useState<PredictionMode>(readPredictionMode);
+  const aiResearchAvailable = Boolean(user && me?.firebase_uid === user.uid && me.is_admin && me.ai_research_enabled);
+  const aiResearchActive = aiResearchAvailable && requestedMode === 'ai_research';
+  const predictionMode = requestedMode === 'legacy' ? 'legacy' : 'statistical';
+  const predictionModels: PredictionMode[] = aiResearchAvailable
+    ? ['statistical', 'legacy', 'ai_research'] : ['statistical', 'legacy'];
 
   const changePredictionMode = (mode: PredictionMode) => {
     setPredictionMode(mode);
@@ -2084,28 +2091,30 @@ const BetAndFixturesScreen: React.FC = () => {
               )}
             </div>
 
-            <button type="button" onClick={() => handleBet(true)} disabled={!canGenerate} aria-describedby="prediction-request-hint"
+            {!aiResearchActive && <><button type="button" onClick={() => handleBet(true)} disabled={!canGenerate} aria-describedby="prediction-request-hint"
               className="mt-5 flex min-h-[48px] w-full items-center justify-center rounded-lg bg-emerald-300 px-4 text-sm font-extrabold text-slate-900 enabled:hover:bg-emerald-200 disabled:bg-slate-700 disabled:text-slate-300">
               {loadingBatch ? 'Preparing forecasts…' : 'Generate Predictions'}
             </button>
             <p id="prediction-request-hint" className="mt-2 text-center text-xs leading-relaxed text-slate-300">
               {loadingBatch ? 'Your request is in progress.' : generationHint}
-            </p>
+            </p></>}
           </section>
 
           <section aria-label="Prediction settings" className="rounded-2xl border border-slate-700 bg-[#152136] p-4">
             <h2 className="text-sm font-bold">Prediction model</h2>
             <div className="mt-2 inline-flex flex-wrap gap-1 rounded-lg border border-slate-600 bg-[#0d1626] p-1" role="group" aria-label="Prediction model">
-              {(['statistical', 'legacy'] as const).map(mode => (
-                <button key={mode} type="button" disabled={loadingBatch} aria-pressed={predictionMode === mode}
+              {predictionModels.map(mode => (
+                <button key={mode} type="button" disabled={loadingBatch} aria-pressed={(aiResearchActive ? 'ai_research' : predictionMode) === mode}
                   onClick={() => changePredictionMode(mode)}
-                  className={`min-h-[40px] rounded-md px-3 text-xs font-bold ${predictionMode === mode ? 'bg-emerald-300/20 text-emerald-200' : 'text-slate-200 hover:bg-slate-800'}`}>
-                  {mode === 'statistical' ? 'Statistical' : 'Legacy rules'}
+                  className={`min-h-[40px] rounded-md px-3 text-xs font-bold ${(aiResearchActive ? 'ai_research' : predictionMode) === mode ? 'bg-emerald-300/20 text-emerald-200' : 'text-slate-200 hover:bg-slate-800'}`}>
+                  {mode === 'ai_research' ? 'AI Research' : mode === 'statistical' ? 'Statistical' : 'Legacy rules'}
                 </button>
               ))}
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-300">
-              {predictionMode === 'statistical' ? 'Review published model probabilities and suggested selections.' : 'Use the original rule-based filters to find matching fixtures.'}
+              {aiResearchActive ? 'Review independent research and suggested selections for stored forecasts.'
+                : predictionMode === 'statistical' ? 'Review published model probabilities and suggested selections.'
+                  : 'Use the original rule-based filters to find matching fixtures.'}
             </p>
             {predictionMode === 'legacy' && (
               <div className="mt-4 border-t border-slate-700 pt-2">
@@ -2131,7 +2140,9 @@ const BetAndFixturesScreen: React.FC = () => {
           </section>
         </aside>
 
-        <section aria-labelledby="prediction-results" className="min-w-0 space-y-4">
+        {aiResearchActive ? <AIResearchPanel key={user?.uid} start={moment(fromDate).format('YYYY-MM-DD')}
+          end={moment(toDate).format('YYYY-MM-DD')} leagues={selectedBatch.map(league => league.league.id)} />
+        : <section aria-labelledby="prediction-results" className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 id="prediction-results" tabIndex={-1} className="scroll-mt-4 text-2xl font-extrabold tracking-tight">Your predictions</h2>
@@ -2455,7 +2466,7 @@ const BetAndFixturesScreen: React.FC = () => {
           </div>
 
 
-        </section>
+        </section>}
       </div>
 
       {/* Modal (unchanged) */}

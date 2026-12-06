@@ -18,6 +18,7 @@ import AdminReferrals from './AdminReferrals';
 import AdminShell, { resolveView } from './AdminShell';
 import AdminPayments from './AdminPayments';
 import AdminUsersPanel from './AdminUsersPanel';
+import AIResearchPanel from './AIResearchPanel';
 import ManualPredictionPanel from './ManualPredictionPanel';
 import ManualTasksPanel from './ManualTasksPanel';
 import { adminLink, Icon, sastDate } from './admin-ui';
@@ -136,6 +137,9 @@ function Workspace({ status, email }: { status: AdminStatusResponse; email?: str
     </div>}
     {view === 'predictions' && !busy && manual.data?.progress.some(row => row.kind === 'predict' && row.status === 'running') &&
       <p role="status" className="ax-feedback">A prediction request is recorded as running for this date. <Link to={adminLink('executions', date)}>Inspect execution history</Link></p>}
+    {view === 'predictions' && status.aiResearchEnabled && <div className="ax-panel">
+      <AIResearchPanel start={date} end={date} leagues={selected} adminTools />
+    </div>}
     {view === 'predictions' && <AdminFootball mode="predictions" date={date} configured={status.configuredLeagues} revision={revision + manualRevision} />}
     {view === 'fixtures' && <AdminFootball mode="fixtures" date={date} configured={status.configuredLeagues} revision={revision} />}
     {view === 'picks' && <AdminPublished mode="picks" revision={revision + publishedRevision} />}

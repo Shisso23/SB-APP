@@ -1248,3 +1248,39 @@ it('offers retries for an entirely failed fixture batch even after clearing the 
   expect(screen.queryByRole('button', { name: 'Retry Bundesliga', exact: true })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Retry Premier League', exact: true })).toBeEnabled();
 });
+
+it('offers AI Research only for the active admin and reads it without generating on engine switches or reload', async () => {
+  const common = get.getMockImplementation()!;
+  const list = { selection_count: 0, average_evidence_score: null, independence_probability: null, combined_odds: null, selections: [] };
+  const research = { summary: { selected: 0, cached: 0, new: 0, active: 0, started: 0,
+    excluded: 0, missing_forecasts: 0, requests: 0 }, fixtures: [], usage: { remaining_usd: '2.00' },
+    lists: { aggressive_balanced: list, high_probability: list, balanced: list, high_risk: list }, generation_available: true };
+  get.mockImplementation((path, options) => {
+    if (path === '/me/') return Promise.resolve({ data: {
+      firebase_uid: mockAuth.user?.uid, is_admin: mockAuth.user?.uid === 'research-admin',
+      has_prediction_access: true, ai_research_enabled: true, prediction_access_ends_at: '2099-01-01',
+    } });
+    if (path === 'admin/ai-research/') return Promise.resolve({ data: research });
+    return common(path, options);
+  });
+
+  localStorage.setItem('predictionMode_v1', 'ai_research');
+  const customer = await renderPredictionDesk();
+  await waitFor(() => expect(screen.getByText('Premium active')).toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: 'AI Research', exact: true })).not.toBeInTheDocument();
+  expect(get.mock.calls.some(([path]) => path === 'admin/ai-research/')).toBe(false);
+  customer.unmount();
+
+  mockAuth.user = { uid: 'research-admin', email: 'admin@example.com' };
+  const admin = await renderPredictionDesk();
+  await screen.findByRole('heading', { name: 'Aggressive but Balanced' });
+  expect(screen.getByRole('button', { name: 'AI Research', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Statistical', exact: true }));
+  expect(screen.queryByRole('heading', { name: 'AI Research' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'AI Research', exact: true }));
+  await screen.findByRole('heading', { name: 'Aggressive but Balanced' });
+  admin.unmount();
+  await renderPredictionDesk();
+  await screen.findByRole('heading', { name: 'Aggressive but Balanced' });
+  expect(post.mock.calls.some(([path]) => path.startsWith('admin/ai-research/'))).toBe(false);
+});
