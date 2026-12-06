@@ -38,6 +38,62 @@ export interface AdminStatusResponse {
   configuredLeagues: number[];
 }
 
+export type StatisticalInternalModelId = 'production' | 'coherent-candidate';
+
+export interface StatisticalModel {
+  internalId: StatisticalInternalModelId;
+  version: 'v1' | 'v2';
+  name: string;
+  label: string;
+  description: string;
+  validation: string;
+}
+
+export interface StatisticalModelActivationHistory {
+  previous: StatisticalModel;
+  active: StatisticalModel;
+  changedBy: string;
+  changedAt: string;
+  reason: string;
+}
+
+export interface StatisticalModelConfigurationResponse {
+  active: StatisticalModel;
+  available: StatisticalModel[];
+  updatedAt: string | null;
+  updatedBy: string | null;
+  history: StatisticalModelActivationHistory[];
+}
+
+export interface StatisticalModelComparisonMarket {
+  marketId: string;
+  v1: number | null;
+  v2: number | null;
+  difference: number | null;
+  v1Highlight?: { level: 'strong' | 'suggested' | 'none'; probability: number | null };
+  v2Highlight?: { level: 'strong' | 'suggested' | 'none'; probability: number | null };
+}
+
+export interface StatisticalModelComparisonResponse {
+  fixtureId: number;
+  v1: {
+    expectedGoals: { home: number; away: number };
+    topScorelines: { home: number; away: number; probability: number }[];
+  };
+  v2: {
+    expectedGoals: { home: number; away: number };
+    topScorelines: { home: number; away: number; probability: number }[];
+  };
+  markets: StatisticalModelComparisonMarket[];
+}
+
+export interface StatisticalModelRegenerateResponse {
+  active: StatisticalModel;
+  generatedPredictionIds: number[];
+  missingOrUnavailableFixtureIds: number[];
+  generated: number;
+}
+
 export interface ManualForecast {
   id: number;
   providerFixtureId: number;

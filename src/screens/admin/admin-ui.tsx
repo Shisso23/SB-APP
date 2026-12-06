@@ -35,6 +35,7 @@ const paths = {
   coverage: 'M3 3h18v18H3zM3 9h18M9 9v12',
   fixtures: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 14h2m4 0h2m-8 3h2',
   predictions: 'M3 20h18M5 16l5-6 4 3 6-8m-4 0h4v4',
+  models: 'M4 4h16v16H4zM7 16l3-4 3 2 4-7M7 8h2m3 0h2m3 0h2',
   picks: 'm3 6 2 2 3-4m3 3h10M3 13h5m3 0h10M3 19h5m3 0h10',
   history: 'M3 11a9 9 0 1 1 2 7m-2-7V5m0 6h6m3-4v5l3 2',
   operations: 'm13 2-9 12h7l-1 8 10-12h-7z',

@@ -30,6 +30,9 @@ import type {
   ManualResultUpdateResponse,
   ManualTaskKind,
   ManualTasksResponse,
+  StatisticalModelConfigurationResponse,
+  StatisticalModelComparisonResponse,
+  StatisticalModelRegenerateResponse,
 } from './types';
 
 const base = '/admin/';
@@ -53,6 +56,25 @@ export const setAdminAccessProductActive = (code: string, isActive: boolean) =>
 
 /** Whether to render the Admin section, and the configured league list. */
 export const getAdminStatus = () => apiGet<AdminStatusResponse>(`${base}status/`);
+
+export const getStatisticalModelConfiguration = () =>
+  apiGet<StatisticalModelConfigurationResponse>(`${base}statistical-model/`);
+
+export const activateStatisticalModel = (modelId: 'production' | 'coherent-candidate', reason: string) =>
+  apiClient.post<StatisticalModelConfigurationResponse>(`${base}statistical-model/`, {
+    modelId,
+    reason,
+  });
+
+export const compareStatisticalModels = (fixtureId: number) =>
+  apiClient.post<StatisticalModelComparisonResponse>(`${base}statistical-model/compare/`, {
+    fixtureId,
+  });
+
+export const regenerateStatisticalPredictions = (fixtureIds: number[]) =>
+  apiClient.post<StatisticalModelRegenerateResponse>(`${base}statistical-model/regenerate/`, {
+    fixtureIds,
+  });
 
 export const getAdminUsers = (page = 1, pageSize = 25, search = '') => {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });

@@ -122,6 +122,33 @@ beforeEach(() => {
   mocked.getAdminStatus.mockResolvedValue({
     data: { isAdmin: true, isMember: false, configuredLeagues: [39] },
   } as never);
+  mocked.getStatisticalModelConfiguration.mockResolvedValue({
+    data: {
+      active: {
+        internalId: 'production', version: 'v1', name: 'Statistical V1',
+        label: 'Statistical V1 — Original Model',
+        description: 'The original Statistical prediction engine.',
+        validation: 'Production model.',
+      },
+      available: [
+        {
+          internalId: 'production', version: 'v1', name: 'Statistical V1',
+          label: 'Statistical V1 — Original Model',
+          description: 'The original Statistical prediction engine.',
+          validation: 'Production model.',
+        },
+        {
+          internalId: 'coherent-candidate', version: 'v2', name: 'Statistical V2',
+          label: 'Statistical V2 — Improved Model',
+          description: 'The coherent candidate with Phase 2 improvements.',
+          validation: 'Experimental model: held-out accuracy has not been fully established.',
+        },
+      ],
+      updatedAt: null,
+      updatedBy: null,
+      history: [],
+    },
+  } as never);
   mocked.getAdminCoverage.mockResolvedValue({ data: coverageOf([league()]) } as never);
   mocked.getAdminJobs.mockResolvedValue({ data: { jobs: [] } } as never);
   mocked.getAdminAccessProducts.mockResolvedValue({ data: { products: [], minimumPrice: '5.00' } } as never);
@@ -137,6 +164,39 @@ beforeEach(() => {
         startedAt: '2026-03-10T02:00:00Z', finishedAt: '2026-03-10T02:01:00Z', checkpoint: {} }],
     },
   } as never);
+});
+
+describe('Statistical model control', () => {
+  it('shows the active version and confirms activation of Statistical V2', async () => {
+    mocked.activateStatisticalModel.mockResolvedValue({
+      data: {
+        active: {
+          internalId: 'coherent-candidate', version: 'v2', name: 'Statistical V2',
+          label: 'Statistical V2 — Improved Model',
+          description: 'The coherent candidate with Phase 2 improvements.',
+          validation: 'Experimental model.',
+        },
+        available: [],
+        updatedAt: '2026-12-07T00:00:00Z',
+        updatedBy: 'admin@example.com',
+        history: [],
+      },
+    } as never);
+    window.confirm = jest.fn(() => true);
+    renderScreen('models');
+
+    expect(await screen.findByRole('heading', { name: 'Statistical Model Configuration' })).toBeVisible();
+    await screen.findByRole('button', { name: 'Activate Statistical V2' });
+    expect(screen.getByText(/held-out accuracy/i)).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Activate Statistical V2' }));
+    expect(window.confirm).toHaveBeenCalled();
+    expect(mocked.activateStatisticalModel).toHaveBeenCalledWith(
+      'coherent-candidate',
+      'Activated by PredictXI administrator',
+    );
+    expect(await screen.findByText('Statistical V2 — Improved Model is now active.')).toBeVisible();
+  });
 });
 
 describe('customer tab visibility', () => {

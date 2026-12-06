@@ -10,6 +10,7 @@ const groups = [
     { key: 'coverage', label: 'League coverage', title: 'League coverage' },
     { key: 'fixtures', label: 'Fixtures', title: 'Fixtures' },
     { key: 'predictions', label: 'Predictions', title: 'Predictions & preview' },
+    { key: 'models', label: 'Statistical models', title: 'Statistical model configuration' },
     { key: 'picks', label: 'Daily picks', title: 'Official daily picks' },
     { key: 'history', label: 'Historical results', title: 'Historical results' },
   ] },
