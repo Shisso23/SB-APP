@@ -1253,7 +1253,9 @@ it('offers AI Research only for the active admin and reads it without generating
   const common = get.getMockImplementation()!;
   const list = { selection_count: 0, average_evidence_score: null, independence_probability: null, combined_odds: null, selections: [] };
   const research = { summary: { selected: 0, cached: 0, new: 0, active: 0, started: 0,
-    excluded: 0, missing_forecasts: 0, requests: 0 }, fixtures: [], usage: { remaining_usd: '2.00' },
+    excluded: 0, missing_forecasts: 0, unresearched: 0, requests: 0 }, fixtures: [], selection_limit: 30,
+    usage: { remaining_usd: '2.00', generation_requests: 0, new_fixtures_dispatched: 0 },
+    limits: { max_requests_per_day: 10, max_new_fixtures_per_day: 30 },
     lists: { aggressive_balanced: list, high_probability: list, balanced: list, high_risk: list }, generation_available: true };
   get.mockImplementation((path, options) => {
     if (path === '/me/') return Promise.resolve({ data: {

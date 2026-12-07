@@ -55,12 +55,13 @@ type Usage = {
   reasoning_tokens: number; estimated_usd: Cost; reserved_usd: Cost; remaining_usd: Cost;
 };
 export type Dashboard = {
+  selection_limit: number;
   summary: {
     selected: number; cached: number; new: number; active: number; started: number; excluded: number;
-    missing_forecasts: number; requests: number; estimated_usd: Cost | null;
+    missing_forecasts: number; unresearched: number; requests: number; estimated_usd: Cost | null;
   };
   fixtures: { fixture: Fixture; status: string; has_forecast: boolean; eligible: boolean; error: string;
-    outdated: string[]; origin: string | null; research: Research | null }[];
+    forecast_status: 'missing' | 'incomplete' | 'complete'; outdated: string[]; origin: string | null; research: Research | null }[];
   lists: Record<Category, {
     selection_count: number; average_evidence_score: number | null; independence_probability: number | null;
     combined_odds: { decimal: number; bookmaker: string } | null;

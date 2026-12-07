@@ -20,6 +20,10 @@ const percent = (value: number | null) => value == null ? 'Unavailable' : (100 *
 const formatter = new Intl.DateTimeFormat('en-ZA', {
   timeZone: 'Africa/Johannesburg', dateStyle: 'medium', timeStyle: 'short',
 });
+const matchDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Johannesburg', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const emptySelection: number[] = [];
 const dateTime = (value: string) => formatter.format(new Date(value)) + ' SAST';
 const name = (fixture: Fixture) => fixture.home.name + ' vs ' + fixture.away.name;
 const status = (value: string) => labels[value] ?? value.replace(/_/g, ' ');
@@ -139,11 +143,19 @@ export default function AIResearchPanel({ start, end, leagues, adminTools = fals
   const leagueKey = [...leagues].sort((a, b) => a - b).join(',');
   const base = useMemo<Scope>(() => ({ start, end, leagues: leagueKey ? leagueKey.split(',').map(Number) : [] }),
     [start, end, leagueKey]);
-  const [filter, setFilter] = useState<{ base: Scope; ids: number[] }>();
-  const ids = filter?.base === base ? filter.ids : undefined;
+  const dateKey = start + '/' + end;
+  const [selection, setSelection] = useState<{ dateKey: string; ids: number[] }>();
+  const ids = selection?.dateKey === dateKey ? selection.ids : emptySelection;
+  const [filterDate, setFilterDate] = useState('');
+  const [filterLeague, setFilterLeague] = useState('');
+  const [filterTeam, setFilterTeam] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
   const scope = useMemo(() => ({ ...base, fixture_ids: ids }), [base, ids]);
-  const [snapshot, setSnapshot] = useState<{ scope: Scope; data: Dashboard }>();
+  const [snapshot, setSnapshot] = useState<{ base: Scope; scope: Scope; data: Dashboard }>();
   const data = snapshot?.scope === scope ? snapshot.data : undefined;
+  const inventory = snapshot?.base === base ? snapshot.data : undefined;
+  const limit = inventory?.selection_limit ?? 30;
+  const writeScope = { start, end, leagues: [], fixture_ids: ids };
   const [run, setRun] = useState<Run>();
   const [history, setHistory] = useState<Run[]>();
   const [performance, setPerformance] = useState<PerformanceReport>();
@@ -178,9 +190,9 @@ export default function AIResearchPanel({ start, end, leagues, adminTools = fals
             const data = result.data;
             if (!quoteRequested && previous?.scope === scope && previous.data.summary.new === data.summary.new &&
                 previous.data.summary.requests === data.summary.requests && data.summary.estimated_usd == null) {
-              return { scope, data: { ...data, summary: { ...data.summary, estimated_usd: previous.data.summary.estimated_usd } } };
+              return { base, scope, data: { ...data, summary: { ...data.summary, estimated_usd: previous.data.summary.estimated_usd } } };
             }
-            return { scope, data };
+            return { base, scope, data };
           });
         }
         setReadError('');
@@ -193,9 +205,11 @@ export default function AIResearchPanel({ start, end, leagues, adminTools = fals
         }
       }
     };
-    void load();
+    // Combine rapid checkbox changes into one read-only preview.
+    if (ids.length) timer = window.setTimeout(load, 150);
+    else void load();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [scope, run?.id, revision]);
+  }, [base, scope, ids.length, run?.id, revision]);
 
   const act = async (label: string, action: () => Promise<void>) => {
     setError('');
@@ -204,13 +218,28 @@ export default function AIResearchPanel({ start, end, leagues, adminTools = fals
     finally { setPending(''); }
   };
   const reload = () => setRevision(value => value + 1);
-  const startRun = (id?: number) => act('Queuing research…', async () => {
-    setRun((await generate(id ? { ...base, fixture_ids: [id] } : scope)).data);
+  const startRun = () => act('Queuing research…', async () => {
+    if (!ids.length || ids.length > limit) return;
+    setRun((await generate(writeScope)).data);
     reload();
   });
   const viewFixture = (id: number, version?: number) => act('Loading fixture research…', async () => {
     setDetail((await getFixture(id, version)).data);
   });
+  const inLeagues = (inventory?.fixtures ?? []).filter(row => base.leagues.includes(row.fixture.league_id));
+  const leagueNames = new Map(inLeagues.map(row => [row.fixture.league_id,
+    row.fixture.league ?? 'League ' + row.fixture.league_id] as const));
+  const visible = inLeagues.filter(row =>
+    (!filterDate || matchDate.format(new Date(row.fixture.kickoff)) === filterDate) &&
+    (!filterLeague || !leagueNames.has(Number(filterLeague)) || row.fixture.league_id === Number(filterLeague)) &&
+    (!filterTeam.trim() || name(row.fixture).toLowerCase().includes(filterTeam.trim().toLowerCase())) &&
+    (!filterStatus || (filterStatus === 'saved' ? Boolean(row.research) : row.status === filterStatus)));
+  const selectable = (row: Dashboard['fixtures'][number]) => row.eligible &&
+    (Boolean(row.research) || (row.has_forecast && row.status !== 'kickoff_too_close'));
+  const selectedAndVisible = Array.from(new Set([...ids, ...visible.filter(selectable).map(row => row.fixture.id)]));
+  const setIds = (next: number[]) => {
+    if (next.length <= limit) setSelection({ dateKey, ids: next });
+  };
 
   return <section className="space-y-4" aria-label="AI Research">
     <div><h2 className="text-xl font-bold">AI Research</h2>
@@ -218,23 +247,81 @@ export default function AIResearchPanel({ start, end, leagues, adminTools = fals
     {(error || readError) && <p role="alert" className="rounded border border-rose-500 p-2">{error || readError}</p>}
     {pending && <p role="status">{pending}</p>}
     {!base.leagues.length && <p>Select leagues and a date range to view fixtures.</p>}
-    {!data && !readError && <p role="status">Loading research records…</p>}
+    {!inventory && !readError && <p role="status">Loading research records…</p>}
+    {inventory && <article className={block}>
+      <h3 className="font-bold">Available fixtures</h3>
+      <div className="my-3 grid gap-2 sm:grid-cols-2">
+        <label>Filter by date<input className="block rounded border p-1 text-slate-900" type="date" min={start} max={end}
+          value={filterDate} onChange={event => setFilterDate(event.target.value)} /></label>
+        <label>Filter by league<select className="block rounded border p-1 text-slate-900"
+          value={leagueNames.has(Number(filterLeague)) ? filterLeague : ''} onChange={event => setFilterLeague(event.target.value)}>
+          <option value="">All available leagues</option>
+          {Array.from(leagueNames, ([id, league]) => <option key={id} value={id}>{league}</option>)}
+        </select></label>
+        <label>Filter by team<input className="block rounded border p-1 text-slate-900" type="search"
+          value={filterTeam} onChange={event => setFilterTeam(event.target.value)} /></label>
+        <label>Filter by research status<select className="block rounded border p-1 text-slate-900" value={filterStatus}
+          onChange={event => setFilterStatus(event.target.value)}>
+          <option value="">All statuses</option><option value="saved">Saved research</option>
+          {['not_researched', 'queued', 'running', 'failed', 'budget_limit', 'uncertain', 'missing_forecast', 'kickoff_too_close', 'expired']
+            .map(value => <option key={value} value={value}>{status(value)}</option>)}
+        </select></label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={button} disabled={selectedAndVisible.length === ids.length || selectedAndVisible.length > limit}
+          onClick={() => setIds(selectedAndVisible)}>Select all visible fixtures</button>
+        <button type="button" className={button} disabled={!ids.length} onClick={() => setIds(emptySelection)}>Clear selection</button>
+        <p role="status">{ids.length} of {limit} fixtures selected</p>
+      </div>
+      {selectedAndVisible.length > limit && <p>Narrow the filters or deselect fixtures before selecting more.</p>}
+      <ul className="divide-y divide-slate-500/40">{visible.map(row => {
+        const id = row.fixture.id;
+        const checked = ids.includes(id);
+        return <li key={id} className="space-y-1 py-2">
+          <label className="flex items-center gap-2 font-semibold">
+            <input type="checkbox" aria-label={'Choose ' + name(row.fixture)} checked={checked}
+              disabled={!checked && (!selectable(row) || ids.length >= limit)}
+              onChange={() => setIds(checked ? ids.filter(value => value !== id) : [...ids, id])} />{name(row.fixture)}
+          </label>
+          <p className="text-sm">{dateTime(row.fixture.kickoff)} · {status(row.status)} · {row.forecast_status === 'complete'
+            ? 'Complete Statistical forecast' : row.forecast_status === 'incomplete'
+              ? 'Incomplete Statistical forecast' : 'Statistical forecast missing'}
+            {' · '}{row.research ? 'Saved AI Research' : 'No saved AI Research'}</p>
+          <Items title="Possibly outdated" values={row.outdated} />
+          {row.error && row.status !== 'completed' && <p className="text-sm">{status(row.error)}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            {row.research && <button type="button" className={button} disabled={Boolean(pending)}
+              onClick={() => void viewFixture(id)}>Inspect fixture research</button>}
+            {row.research && row.has_forecast && row.eligible && inventory.force_refresh_enabled &&
+              !isActive(row.status) && row.status !== 'uncertain' &&
+              <button type="button" className={button} disabled={Boolean(pending)} onClick={() => void act(
+                'Estimating refresh cost…', async () => setQuote({ id, ...(await estimateRefresh(id)).data }),
+              )}>Force refresh</button>}
+          </div>
+        </li>;
+      })}</ul>
+      {!visible.length && <p>No stored fixtures match the current filters.</p>}
+    </article>}
+    {inventory && !data && <p role="status">Updating the selected fixtures…</p>}
     {data && <>
       <div className={block}>
         <h3 className="font-bold">Selected fixtures</h3>
         <p>{data.summary.selected} selected · {data.summary.cached} cached · {data.summary.new} need research · {data.summary.active} in progress</p>
-        <p>{data.summary.started} started · {data.summary.excluded} excluded from pre-match use · {data.summary.missing_forecasts} lack a Statistical forecast</p>
-        {data.summary.requests === 0 ? <p>No new OpenAI generation requests are needed for the available records.</p> :
-          <p>Estimated {data.summary.requests} new requests · {money(data.summary.estimated_usd)} · {money(data.usage.remaining_usd)} remaining today</p>}
+        <p>{data.summary.excluded} excluded from pre-match use · {data.summary.missing_forecasts} lack complete Statistical forecasts</p>
+        {data.summary.unresearched > 0 && <p>{data.summary.unresearched} selected fixtures are excluded from suggested lists until research is saved.</p>}
+        {!ids.length ? <p>Choose fixtures to preview research and suggested lists.</p> : data.summary.requests === 0 ?
+          <p>No new OpenAI generation requests are needed for the selected fixtures.</p> :
+          <p>Estimated {data.summary.requests} new requests · {money(data.summary.estimated_usd)}</p>}
+        <p>{money(data.usage.remaining_usd)} remaining today · {Math.max(0, data.limits.max_requests_per_day - data.usage.generation_requests)} generation attempts available
+          {' · '}{Math.max(0, data.limits.max_new_fixtures_per_day - data.usage.new_fixtures_dispatched)} new fixtures available under the daily limit</p>
         {!data.generation_available && <p>Generation requires an OpenAI API key and pricing for the configured model.</p>}
         <div className="mt-3 flex flex-wrap gap-2">
-          <button className={button} type="button" onClick={() => void startRun()} disabled={Boolean(pending) || !data.generation_available || !data.summary.new}>
+          <button className={button} type="button" onClick={() => void startRun()} disabled={Boolean(pending) || !ids.length || !data.generation_available || !data.summary.new}>
             Generate AI Research</button>
           <button className={button} type="button" onClick={reload}>View cached research</button>
-          <button className={button} type="button" disabled={Boolean(pending) || !data.summary.cached} onClick={() => void act(
-            'Rebuilding lists…', async () => { await rebuild(scope); reload(); },
+          <button className={button} type="button" disabled={Boolean(pending) || !ids.length || !data.summary.cached} onClick={() => void act(
+            'Rebuilding lists…', async () => { await rebuild(writeScope); reload(); },
           )}>Regenerate Suggested Lists</button>
-          {ids && <button className={button} type="button" onClick={() => setFilter(undefined)}>Use all fixtures in selected leagues</button>}
         </div>
         {run && <div className="mt-3" role="status">
           <strong>Run {run.id} · {status(run.status)}</strong>
@@ -301,37 +388,6 @@ export default function AIResearchPanel({ start, end, leagues, adminTools = fals
           </li>)}</ol>
         </article>;
       })}
-      <article className={block}>
-        <h3 className="font-bold">Fixtures and research status</h3>
-        <form onSubmit={event => {
-          event.preventDefault();
-          const selected = new FormData(event.currentTarget).getAll('fixture').map(Number);
-          if (selected.length) setFilter({ base, ids: selected });
-        }}>
-          <ul className="divide-y divide-slate-500/40">{data.fixtures.map(row => <li key={row.fixture.id} className="space-y-1 py-2">
-            <h4 className="font-semibold">{name(row.fixture)}</h4>
-            <p className="text-sm">{dateTime(row.fixture.kickoff)} · {status(row.status)}
-              {row.research && ' · ' + (row.origin === 'new' ? 'New research' : 'Cached') + ' · ' + row.research.completeness}</p>
-            <Items title="Possibly outdated" values={row.outdated} />
-            {row.error && row.status !== 'completed' && <p className="text-sm">{status(row.error)}</p>}
-            <div className="flex flex-wrap items-center gap-2">
-              {!ids && row.eligible && <label className="text-sm">
-                <input type="checkbox" name="fixture" value={row.fixture.id} aria-label={'Choose ' + name(row.fixture)} /> Select fixture</label>}
-              {row.research && <button type="button" className={button} disabled={Boolean(pending)}
-                onClick={() => void viewFixture(row.fixture.id)}>Inspect fixture research</button>}
-              {row.research && row.eligible && data.force_refresh_enabled && !isActive(row.status) && row.status !== 'uncertain' &&
-                <button type="button" className={button} disabled={Boolean(pending)} onClick={() => void act(
-                  'Estimating refresh cost…', async () => setQuote({ id: row.fixture.id, ...(await estimateRefresh(row.fixture.id)).data }),
-                )}>Force refresh</button>}
-              {!row.research && row.eligible && row.has_forecast && data.generation_available && ['failed', 'budget_limit'].includes(row.status) &&
-                <button type="button" className={button} disabled={Boolean(pending)}
-                  onClick={() => void startRun(row.fixture.id)}>Retry fixture</button>}
-            </div>
-          </li>)}</ul>
-          {!ids && data.fixtures.some(row => row.eligible) && <button type="submit" className={button}>Apply fixture selection</button>}
-        </form>
-        {!data.fixtures.length && <p>No stored fixtures match the current selection.</p>}
-      </article>
       {adminTools && <article className={block}>
         <h3 className="font-bold">Daily usage and history</h3>
         <p>{data.usage.day} SAST · {data.usage.generation_requests}/{data.limits.max_requests_per_day} generation requests · {data.usage.retrieval_requests} background retrievals</p>
