@@ -6,6 +6,13 @@ export const PREDICTION_CACHE_TTL = 6 * 60 * 60 * 1000;
 export const PREDICTION_CACHE_RECORD = 'league-predictions-v1';
 const LEGACY_PREDICTIONS_KEY = 'leaguePredictions_v3';
 const LEGACY_VIEW_KEY = 'predictionView_v1';
+const workspaceDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Johannesburg', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+export const predictionWorkspaceDay = (timestamp = Date.now()) => {
+  const parts = workspaceDate.formatToParts(timestamp);
+  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
+};
 export interface PredictionViewCache { ts: number; from: string; to: string; optionIds: number[] }
 export interface PredictionsCacheItem {
   enginePredictions?: FixturePrediction[];
@@ -37,9 +44,11 @@ const validDate = (date: string) => typeof date === 'string' && /^\d{4}-\d{2}-\d
 const cacheKey = (item: PredictionsCacheItem) => `${item.leagueId}:${item.season}:${item.from}:${item.to}:${[...item.optionIds].sort((a, b) => a - b).join(',')}`;
 const prune = (raw: unknown, now = Date.now()): PredictionsCacheShape => {
   const input = raw as Partial<PredictionsCacheShape> | undefined;
+  const today = predictionWorkspaceDay(now);
+  const fromToday = (timestamp: number) => fresh(timestamp, now) && predictionWorkspaceDay(timestamp) === today;
   const unique = new Map<string, PredictionsCacheItem>();
   if (Array.isArray(input?.items)) input.items.forEach(item => {
-    if (!item || !fresh(item.ts, now) || !Number.isFinite(item.leagueId) || !Number.isFinite(item.season) ||
+    if (!item || !fromToday(item.ts) || !Number.isFinite(item.leagueId) || !Number.isFinite(item.season) ||
       !validDate(item.from) || !validDate(item.to) || !Array.isArray(item.optionIds) || !item.optionIds.every(Number.isInteger) ||
       !Array.isArray(item.fixtures) || !Array.isArray(item.predicted) ||
       item.enginePredictions !== undefined && !Array.isArray(item.enginePredictions)) return;
@@ -47,7 +56,7 @@ const prune = (raw: unknown, now = Date.now()): PredictionsCacheShape => {
     if (!previous || previous.ts <= item.ts) unique.set(cacheKey(item), item);
   });
   const view = input?.view;
-  const validView = view && fresh(view.ts, now) && validDate(view.from) && validDate(view.to) && view.from <= view.to &&
+  const validView = view && fromToday(view.ts) && validDate(view.from) && validDate(view.to) && view.from <= view.to &&
     Array.isArray(view.optionIds) && view.optionIds.every(Number.isInteger);
   return { items: Array.from(unique.values()), ...(validView ? { view } : {}) };
 };

@@ -58,12 +58,13 @@ const post = apiClient.post as jest.Mock;
 const remove = apiClient.delete as jest.Mock;
 type TestPredictionRow = Omit<PredictionEnvelopeRow, 'output'> & { output: FixturePrediction };
 const serverPredictions = new Map<number, TestPredictionRow>();
-const serverWorkspaces = new Map<string, PredictionWorkspacePayload>();
+const serverWorkspaces = new Map<string, PredictionWorkspacePayload & { workspaceDate?: string }>();
 const businessDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Johannesburg', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 const workspaceResponse = (range?: { from?: string; to?: string }) => {
-  const workspace = serverWorkspaces.get(mockAuth.user?.uid ?? '') ?? {
+  const saved = serverWorkspaces.get(mockAuth.user?.uid ?? '');
+  const workspace = saved && (!saved.workspaceDate || saved.workspaceDate === businessDate.format(Date.now())) ? saved : {
     leagues: [], from: null, to: null, response: [],
   };
   const from = range?.from ?? workspace.from;
@@ -157,15 +158,17 @@ beforeEach(async () => {
   resultFinished = false;
   failRefresh = false;
   activeSeasonRequests = 0;
-  post.mockImplementation((path: string, body: { predictions: FixturePrediction[]; limit?: number } & PredictionWorkspacePayload) => {
+  post.mockImplementation((path: string, body: { predictions: FixturePrediction[]; limit?: number; workspaceDate?: string } & PredictionWorkspacePayload) => {
     if (path === '/predictions/bet-list/') return Promise.resolve(mockBetListResponse(body.predictions, body.limit));
     if (path === '/predictions/highlights/') return Promise.resolve(mockHighlightsResponse(body.predictions));
     if (path === '/predictions/workspace/') {
       const owner = mockAuth.user?.uid ?? '';
-      const previous = serverWorkspaces.get(owner);
+      const saved = serverWorkspaces.get(owner);
+      const previous = saved?.workspaceDate === body.workspaceDate ? saved : undefined;
       const leagues = new Map((previous?.leagues ?? []).map(league => [`${league.leagueId}:${league.season}`, league]));
       body.leagues.forEach(league => leagues.set(`${league.leagueId}:${league.season}`, league));
-      serverWorkspaces.set(owner, { from: body.from, to: body.to, leagues: Array.from(leagues.values()), lastBatch: body.leagues });
+      serverWorkspaces.set(owner, { from: body.from, to: body.to, leagues: Array.from(leagues.values()), lastBatch: body.leagues,
+        workspaceDate: body.workspaceDate });
       return Promise.resolve(workspaceResponse());
     }
     throw new Error(`Unexpected test POST request: ${path}`);
@@ -421,6 +424,42 @@ it('restores statistical forecasts from the backend after remount without regene
   expect(dataRequestsAfter).toHaveLength(0);
   expect(await readPredictionsCache()).toEqual(cacheBefore);
   expect(screen.queryByText(/BTTS No/)).not.toBeInTheDocument();
+});
+
+it('empties the open desk at Johannesburg midnight without regenerating forecasts', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.setSystemTime(new Date('2026-12-06T21:30:00Z'));
+    const fixture = makeApiFixture(9999, Date.parse('2026-12-07T01:00:00Z'), currentYear, false);
+    const forecast = predictFixture({ fixture, allFixtures: [], leaguesStandings: [] });
+    const leagues = [{ leagueId: 39, season: currentYear, predictions: 1 }];
+    serverWorkspaces.set('test-user', {
+      workspaceDate: '2026-12-06', from: '2026-12-06', to: '2026-12-07', leagues, lastBatch: leagues,
+    });
+    serverPredictions.set(1, {
+      id: 1, engine_version: 'test', config_hash: 'test', generated_at: new Date().toISOString(),
+      as_of: new Date().toISOString(), valid_until: '2026-12-07T01:00:00Z', is_actionable: true, output: forecast,
+    });
+    await writePredictionsCache({
+      items: [{ leagueId: 39, season: currentYear, from: '2026-12-06', to: '2026-12-07', ts: Date.now(),
+        optionIds: [], fixtures: [fixture], enginePredictions: [forecast], predicted: [] }],
+    });
+    await renderPredictionDesk();
+    expect(await screen.findByText('1 of 4 leagues selected')).toBeInTheDocument();
+    expect(await screen.findAllByText('2–5 total goals')).not.toHaveLength(0);
+    expect(serverWorkspaces.get('test-user')?.workspaceDate).toBe('2026-12-06');
+    const requestsBefore = get.mock.calls.length;
+    await act(async () => {
+      jest.setSystemTime(new Date('2026-12-06T22:00:00Z'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(await screen.findByText('0 of 4 leagues selected')).toBeInTheDocument();
+    expect(screen.getByText(/All forecasts and market details/)).toHaveTextContent('0 fixtures');
+    expect(screen.getByLabelText('From')).toHaveValue('12/07/2026');
+    expect(screen.getByLabelText('To')).toHaveValue('12/07/2026');
+    expect((await readPredictionsCache()).items).toHaveLength(0);
+    expect(get.mock.calls.slice(requestsBefore).filter(([path]) => path === '/predictions/')).toHaveLength(0);
+  } finally { jest.useRealTimers(); }
 });
 
 it('clamps a restored date range to seven days, restores legacy results, and clearing removes both caches', async () => {

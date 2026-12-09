@@ -53,6 +53,19 @@ test('removes expired and future snapshots, collapses repeated keys and never re
   expect((await readPredictionsCache()).items[0].ts).toBe(now - 1000);
 });
 
+test('discards yesterday’s snapshots and view at Johannesburg midnight even within the cache TTL', async () => {
+  const yesterday = makeItem(1, Date.parse('2026-12-06T21:59:59Z'));
+  const today = makeItem(2, Date.parse('2026-12-06T22:00:00Z'));
+  const now = jest.spyOn(Date, 'now').mockReturnValue(today.ts + 1000);
+  try {
+    await writeBrowserCache(PREDICTION_CACHE_RECORD, {
+      items: [yesterday, today], view: { ...yesterday, optionIds: [1] },
+    });
+    expect(await readPredictionsCache()).toEqual({ items: [today] });
+    expect(await readBrowserCache(PREDICTION_CACHE_RECORD)).toEqual({ items: [today] });
+  } finally { now.mockRestore(); }
+});
+
 test('deduplicates exact fixture copies in the structured-clone payload without merging different snapshots', async () => {
   const item = makeItem();
   const prediction = item.enginePredictions?.[0];

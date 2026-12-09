@@ -35,7 +35,7 @@ test('restores all workspace pages with the saved range and league metadata', as
 });
 
 test('an additive save returns every consolidated page, not just the newly selected league', async () => {
-  const workspace = { leagues: [{ leagueId: 140, season: 2026 }], from: '2026-11-22', to: '2026-11-23' };
+  const workspace = { leagues: [{ leagueId: 140, season: 2026 }], from: '2026-11-22', to: '2026-11-23', workspaceDate: '2026-11-22' };
   post.mockResolvedValue({ data: { response: [row(39)], leagues: workspace.leagues, paging: { current: 1, total: 2 } } });
   get.mockResolvedValue({ data: { response: [row(140)], paging: { current: 2, total: 2 } } });
   const response = await savePredictionWorkspace(workspace);

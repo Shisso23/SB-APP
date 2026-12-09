@@ -95,7 +95,7 @@ export const getCurrentPredictionWorkspace = (range: { from: string; to: string 
   readPredictionPages<PredictionWorkspacePayload>(`${endpoint}workspace/`, range);
 
 export const savePredictionWorkspace = async (workspace: {
-  leagues: { leagueId: number; season: number }[]; from: string; to: string;
+  leagues: { leagueId: number; season: number }[]; from: string; to: string; workspaceDate: string;
 }) => readPredictionPages<PredictionWorkspacePayload>(
   `${endpoint}workspace/`, { from: workspace.from, to: workspace.to, include_saved: 'true' },
   await apiClient.post<PredictionWorkspacePayload>(`${endpoint}workspace/`, workspace, { params: { page_size: 200, include_saved: 'true' } }),

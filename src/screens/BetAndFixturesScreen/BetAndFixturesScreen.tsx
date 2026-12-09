@@ -64,7 +64,7 @@ import prepareLeagueForecasts from './prepareLeagueForecasts';
 import { SuggestedBetList } from './SuggestedBetList';
 import { CountryIndicator, LeagueOption } from './LeagueOption';
 import { LeagueLoadErrors, LeagueLoadFailure } from './LeagueLoadErrors';
-import { readPredictionsCache, writePredictionsCache, clearPredictionsCache, PREDICTION_CACHE_TTL, PredictionsCacheItem } from '../../services/prediction-cache';
+import { readPredictionsCache, writePredictionsCache, clearPredictionsCache, predictionWorkspaceDay, PREDICTION_CACHE_TTL, PredictionsCacheItem } from '../../services/prediction-cache';
 
 Modal.setAppElement('#root');
 
@@ -95,10 +95,6 @@ const predictionRowToFixturePrediction = (row?: PredictionEnvelopeRow): DeskFore
     } : output.fixture,
   };
 };
-
-const workspaceDate = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Johannesburg', year: 'numeric', month: '2-digit', day: '2-digit',
-});
 
 /** Turn an API failure into an explicit, non-misleading message. */
 const describePredictionsFailure = (error: unknown) => {
@@ -535,6 +531,21 @@ export const EnginePredictionPanel: React.FC<{
 // ======= Main Screen =======
 
 const BetAndFixturesScreen: React.FC = () => {
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const update = () => setNowTick(Date.now());
+    const tick = window.setInterval(update, 500);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener('focus', update);
+    };
+  }, []);
+  const workspaceDay = predictionWorkspaceDay(nowTick);
+  return <PredictionDesk key={workspaceDay} workspaceDay={workspaceDay} nowTick={nowTick} />;
+};
+
+const PredictionDesk: React.FC<{ workspaceDay: string; nowTick: number }> = ({ workspaceDay, nowTick }) => {
   const { leagues, isLoadingLeagues }: LeaguesState = useSelector(leaguesSelector);
   const dispatch = useDispatch() as (action: unknown) => unknown;
   // Reads and predictions require a signed-in Firebase user. Signing in is handled
@@ -667,15 +678,15 @@ const BetAndFixturesScreen: React.FC = () => {
   };
 
   // Date range
-  const [fromDate, setFromDate] = useState(() => new Date(`${workspaceDate.format(Date.now())}T00:00:00`));
-  const [toDate, setToDate] = useState(() => new Date(`${workspaceDate.format(Date.now() + 86_400_000)}T00:00:00`));
+  const [fromDate, setFromDate] = useState(() => new Date(`${workspaceDay}T00:00:00`));
+  const [toDate, setToDate] = useState(() => new Date(`${workspaceDay}T00:00:00`));
 
   // Cooldown
   const [lastBetAt, setLastBetAt] = useState<number | null>(null);
-  const [nowTick, setNowTick] = useState<number>(Date.now());
   const hasPredictionAccess = me === null ? null : isAccessActive(me, nowTick);
   const predictionDeadline = useMemo(() => predictionHorizonOf(me), [me]);
-  const lastPredictionDay = predictionDeadline === null ? null : workspaceDate.format(predictionDeadline - 1);
+  const lastPredictionDay = hasPredictionAccess && predictionDeadline !== null
+    ? predictionWorkspaceDay(predictionDeadline - 1) : null;
   const maxPredictionDate = lastPredictionDay ? new Date(`${lastPredictionDay}T00:00:00`) : undefined;
   useEffect(() => {
     if (lastPredictionDay === null) return;
@@ -683,7 +694,6 @@ const BetAndFixturesScreen: React.FC = () => {
     if (moment(fromDate).isAfter(lastDay, 'day')) setFromDate(lastDay);
     if (moment(toDate).isAfter(lastDay, 'day')) setToDate(lastDay);
   }, [lastPredictionDay, fromDate, toDate]);
-  const tickRef = useRef<number | null>(null);
 
   // Modal & standings
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -896,11 +906,6 @@ const BetAndFixturesScreen: React.FC = () => {
     setClearingPredictions(false);
   };
 
-  // Cooldown ticker
-  useEffect(() => {
-    tickRef.current = window.setInterval(() => setNowTick(Date.now()), 500);
-    return () => { if (tickRef.current) window.clearInterval(tickRef.current); };
-  }, []);
   const msLeft = lastBetAt ? Math.max(0, lastBetAt + COOLDOWN_MS - nowTick) : 0;
 
   // The maximum batch is enforced in the league selector, while the countdown
@@ -1340,6 +1345,8 @@ const BetAndFixturesScreen: React.FC = () => {
     }
     predictionRunInFlight.current = true;
     const runOwner = user?.uid;
+    const isCurrentDayRun = () => deskMounted.current && accountRef.current === runOwner
+      && predictionWorkspaceDay() === workspaceDay;
     const runIds = new Set(runLeagues.map(league => league.league.id));
     const runFailures: Record<number, LeagueLoadFailure> = {};
     setRetryingLeagueIds(retryFailures ? Array.from(runIds) : []);
@@ -1451,7 +1458,7 @@ const BetAndFixturesScreen: React.FC = () => {
       let accessError: unknown;
       const queue = [...runLeagues];
       const needsPreparation = new Set<number>();
-      const isCurrent = () => deskMounted.current && accountRef.current === runOwner && !accessError;
+      const isCurrent = () => isCurrentDayRun() && !accessError;
       const updateProgress = (league: LeagueDataModel, detail: string) => {
         setLeagueProgress(previous => ({ ...previous, [league.league.id]: { name: league.league.name, detail } }));
       };
@@ -1513,7 +1520,7 @@ const BetAndFixturesScreen: React.FC = () => {
         if (!isCurrent()) break;
         if (needsPreparation.has(league.league.id)) await loadLeague(league, false);
       }
-      if (!deskMounted.current || accountRef.current !== runOwner) return;
+      if (!isCurrentDayRun()) return;
       const prepared = Array.from(publishedPredictions.values());
       predictionWindow.push(...prepared.map(prediction => prediction.fixture));
       mergedAll.push(...prepared.map(prediction => prediction.fixture));
@@ -1525,7 +1532,7 @@ const BetAndFixturesScreen: React.FC = () => {
         .map(selection => selection.fixtureId))).slice(0, 100);
       if (due.length && !accessError) {
         void getStoredFixturesByIds(due).then(({ data }) => {
-          if (!deskMounted.current || accountRef.current !== runOwner) return;
+          if (!isCurrentDayRun()) return;
           const settledFixtures: FixtureDataModel[] = data.response ?? [];
           const scores = new Map(settledFixtures.filter(fixture => fixture.fixture.status.short === 'FT'
             && Number.isFinite(fixture.goals.home) && Number.isFinite(fixture.goals.away)).map(fixture => [
@@ -1554,7 +1561,7 @@ const BetAndFixturesScreen: React.FC = () => {
         }
       });
     }
-    if (accountRef.current !== runOwner) return;
+    if (!isCurrentDayRun()) return;
     workspaceOwnerRef.current = runOwner ?? null;
     setOddsLoadMessages(previous => ({ ...previous, ...oddsMessages }));
     setFailedLeagueLoads(previous => {
@@ -1632,9 +1639,9 @@ const BetAndFixturesScreen: React.FC = () => {
             leagues: successful.map(league => ({
               leagueId: league.league.id,
               season: league.seasons.find(season => season.current)?.year ?? league.seasons[0]?.year,
-            })), from: fromStr, to: toStr,
+            })), from: fromStr, to: toStr, workspaceDate: workspaceDay,
           });
-          if (accountRef.current !== runOwner) return;
+          if (!isCurrentDayRun()) return;
           const consolidated = response.data.response.map(predictionRowToFixturePrediction)
             .filter((prediction): prediction is DeskForecast => prediction !== null);
           finalEngineMap = Object.fromEntries(consolidated.map(prediction => [prediction.fixture.fixture.id, prediction]));
@@ -1651,7 +1658,9 @@ const BetAndFixturesScreen: React.FC = () => {
     // Store the actual displayed forecasts, including runs that reused fixture data.
     if (runLeagues.length > 0) {
       const toWrite = await readPredictionsCache();
-      toWrite.items = toWrite.items.filter(item => Date.now() >= item.ts && Date.now() - item.ts < PREDICTIONS_CACHE_TTL);
+      const savedAt = Date.now();
+      if (!isCurrentDayRun() || predictionWorkspaceDay(savedAt) !== workspaceDay) return;
+      toWrite.items = toWrite.items.filter(item => savedAt >= item.ts && savedAt - item.ts < PREDICTIONS_CACHE_TTL);
       for (const lg of runLeagues) {
         if (runFailures[lg.league.id]) continue; // Do not cache incomplete league data as a fresh success.
         const season = lg.seasons.find(s => s.current === true)?.year || lg.seasons[0]?.year;
@@ -1679,12 +1688,12 @@ const BetAndFixturesScreen: React.FC = () => {
           oddsMessages: Object.fromEntries(engineResultsForCache.filter(prediction => prediction.fixture.league.id === lg.league.id)
             .map(prediction => [prediction.fixture.fixture.id, oddsMessages[prediction.fixture.fixture.id]])),
           predicted: perLeaguePred,
-          ts: Date.now(),
+          ts: savedAt,
         };
         toWrite.items = toWrite.items.filter(it => !cacheKeyMatch(it, lg.league.id, season, fromStr, toStr, optionIds));
         toWrite.items.push(item);
       }
-      toWrite.view = { ts: Date.now(), from: fromStr, to: toStr, optionIds };
+      toWrite.view = { ts: savedAt, from: fromStr, to: toStr, optionIds };
       if (!await writePredictionsCache(toWrite)) {
         setFixtureLoadWarnings(previous => [...previous, predictionMode === 'statistical'
           ? 'Browser snapshot storage is unavailable; account forecasts are restored from the backend.'
@@ -1692,7 +1701,7 @@ const BetAndFixturesScreen: React.FC = () => {
       }
     }
 
-    if (accountRef.current !== runOwner) return;
+    if (!isCurrentDayRun()) return;
     setEnginePredictions(finalEngineMap);
     const finalFixtures = dedupeFixtures(mergedAll);
     const finalFuture = filterFutureFixtures(finalFixtures);
@@ -1817,7 +1826,7 @@ const BetAndFixturesScreen: React.FC = () => {
     return Object.values(enginePredictions).filter(({ fixture }) => {
       const kickoff = fixture.fixture.timestamp * 1000;
       if (!Number.isFinite(kickoff) || (predictionDeadline !== null && kickoff >= predictionDeadline)) return false;
-      const day = workspaceDate.format(kickoff);
+      const day = predictionWorkspaceDay(kickoff);
       return day >= from && day <= to;
     });
   }, [enginePredictions, fromDate, toDate, predictionDeadline, initialising, hasPredictionAccess, user?.uid]);
