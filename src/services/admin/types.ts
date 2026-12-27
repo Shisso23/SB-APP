@@ -370,3 +370,54 @@ export interface AdminPaymentsResponse extends PaymentPage<AdminPayment> {
     delivery_by_event: { event_name: string; state: string; count: number }[];
   };
 }
+export interface ForecastMetrics {
+  evaluated: number;
+  qualified: number;
+  qualificationRate: number | null;
+  wins: number;
+  losses: number;
+  settled: number;
+  pending: number;
+  void: number;
+  sample: number;
+  hitRate: number | null;
+  interval: [number, number] | null;
+  mean: number | null;
+  meanDecided: number | null;
+  brier: number | null;
+}
+
+export interface PerformanceMetrics extends ForecastMetrics {
+  threshold?: number;
+  bands?: (ForecastMetrics & { band: number })[];
+  trend: (ForecastMetrics & { date: string })[];
+}
+
+export interface PredictionPerformanceResponse {
+  markets: string[];
+  alerts: string[];
+  failures: number;
+  rows: {
+    model: string;
+    market: string;
+    version: number;
+    retrospective: boolean;
+    calibrationVersion?: string;
+    all: PerformanceMetrics;
+    suggestion?: PerformanceMetrics;
+    shadow?: PerformanceMetrics;
+    priced?: PerformanceMetrics;
+    shadowPriced?: PerformanceMetrics;
+    calibrated?: PerformanceMetrics;
+  }[];
+}
+
+export interface ThresholdPolicy {
+  model: string;
+  version: number;
+  liveVersion: number;
+  live: { prices: Record<string, number>; suggestions: Record<string, number>; strong: Record<string, number> };
+  shadow: { suggestions?: Record<string, number>; prices?: Record<string, number> };
+  reason: string;
+  changedAt: string;
+}

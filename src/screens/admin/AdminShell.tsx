@@ -11,6 +11,7 @@ const groups = [
     { key: 'fixtures', label: 'Fixtures', title: 'Fixtures' },
     { key: 'predictions', label: 'Predictions', title: 'Predictions & preview' },
     { key: 'models', label: 'Statistical models', title: 'Statistical model configuration' },
+    { key: 'performance', label: 'Prediction performance', title: 'Prediction performance' },
     { key: 'picks', label: 'Daily picks', title: 'Official daily picks' },
     { key: 'history', label: 'Historical results', title: 'Historical results' },
   ] },

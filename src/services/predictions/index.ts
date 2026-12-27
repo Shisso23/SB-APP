@@ -152,10 +152,10 @@ interface BetListResponse {
 // match analysis and other snapshots keeps consolidated requests within bounds.
 const selectionInputs = (predictions: FixturePrediction[]) => predictions.map((prediction) => {
   const { id, timestamp, status } = prediction.fixture.fixture;
-  const { homeSampleSize, awaySampleSize } = prediction.dataQuality;
+  const { homeSampleSize, awaySampleSize, modelMode, thresholdVersion } = prediction.dataQuality;
   return {
     fixture: { fixture: { id, timestamp, status: { short: status.short } } },
-    dataQuality: { homeSampleSize, awaySampleSize },
+    dataQuality: { homeSampleSize, awaySampleSize, modelMode, thresholdVersion },
     homeTeam: { overallSampleSize: prediction.homeTeam.overallSampleSize },
     awayTeam: { overallSampleSize: prediction.awayTeam.overallSampleSize },
     probabilities: { baseScorelines: prediction.probabilities.baseScorelines },

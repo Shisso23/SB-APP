@@ -33,11 +33,24 @@ import type {
   StatisticalModelConfigurationResponse,
   StatisticalModelComparisonResponse,
   StatisticalModelRegenerateResponse,
+  PredictionPerformanceResponse,
+  ThresholdPolicy,
 } from './types';
 
 const base = '/admin/';
 const historyVisibilityEndpoint = `${base}official/history-visibility/`;
 const paymentGatewaysEndpoint = `${base}payment-gateways/`;
+
+export const getPredictionPerformance = (filters: { start: string; end: string; market?: string; model?: string }) =>
+  apiGet<PredictionPerformanceResponse>(`${base}prediction-performance/`, { params: filters });
+
+export const getThresholds = () => apiGet<{ policies: ThresholdPolicy[] }>(`${base}thresholds/`);
+
+export const saveShadowThreshold = (policy: ThresholdPolicy, value: number, reason: string) =>
+  apiClient.post<{ policies: ThresholdPolicy[] }>(`${base}thresholds/`, {
+    model: policy.model, version: policy.version, live: policy.live, reason,
+    shadow: { ...policy.shadow, suggestions: { ...policy.shadow.suggestions, btts_yes: value } },
+  });
 
 export const getAdminHistoryVisibility = () =>
   apiGet<OfficialHistoryVisibility>(historyVisibilityEndpoint);

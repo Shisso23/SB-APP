@@ -22,6 +22,7 @@ import AIResearchPanel from './AIResearchPanel';
 import ManualPredictionPanel from './ManualPredictionPanel';
 import ManualTasksPanel from './ManualTasksPanel';
 import StatisticalModelsPanel from './StatisticalModelsPanel';
+import PredictionPerformance from './PredictionPerformance';
 import { adminLink, Icon, sastDate } from './admin-ui';
 import useAdminResource from './useAdminResource';
 
@@ -31,6 +32,7 @@ const subtitles = {
   fixtures: 'Browse stored matches, kickoff times and results for the selected date.',
   predictions: 'Generate forecasts by league, review a shortlist and inspect stored probabilities.',
   models: 'Activate and compare Statistical model versions.',
+  performance: 'Compare recorded forecasts, qualification rates and results by market.',
   picks: 'Review the official published selections and their outcomes.',
   history: 'Explore published lists and individual selection performance.',
   operations: 'Run existing data and results operations for the selected scope.',
@@ -144,6 +146,7 @@ function Workspace({ status, email }: { status: AdminStatusResponse; email?: str
     </div>}
     {view === 'predictions' && <AdminFootball mode="predictions" date={date} configured={status.configuredLeagues} revision={revision + manualRevision} />}
     {view === 'models' && <StatisticalModelsPanel date={date} configured={status.configuredLeagues} />}
+    {view === 'performance' && <PredictionPerformance />}
     {view === 'fixtures' && <AdminFootball mode="fixtures" date={date} configured={status.configuredLeagues} revision={revision} />}
     {view === 'picks' && <AdminPublished mode="picks" revision={revision + publishedRevision} />}
     {view === 'history' && <AdminPublished mode="history" revision={revision + publishedRevision} />}

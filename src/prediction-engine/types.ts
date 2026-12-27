@@ -65,6 +65,8 @@ export const MARKET_IMPLICATIONS: Partial<Record<MarketId, MarketId[][]>> = {
 
 /** Explicit data-quality flags so the UI never overstates confidence. */
 export interface DataQuality {
+  modelMode?: 'production' | 'coherent-candidate';
+  thresholdVersion?: number;
   /** Number of finished matches used for the home team (venue + overall). */
   homeSampleSize: number;
   awaySampleSize: number;

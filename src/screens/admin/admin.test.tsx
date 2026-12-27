@@ -166,6 +166,44 @@ beforeEach(() => {
   } as never);
 });
 
+describe('Prediction performance', () => {
+  it('shows recorded results, filters by market and model, and saves only the shadow threshold', async () => {
+    const policy = {
+      model: 'coherent-candidate', version: 1, shadow: { suggestions: { btts_yes: .68 } },
+      live: { suggestions: { btts_yes: .71, home_over_0_5: .82, away_over_0_5: .82 }, prices: { btts_yes: .58 } },
+    };
+    const metrics = {
+      evaluated: 10, qualified: 4, qualificationRate: .4, wins: 2, losses: 1, pending: 1, settled: 3,
+      void: 0, hitRate: 2 / 3, interval: [.21, .94], sample: 3, mean: .69, brier: .22, trend: [],
+    };
+    mocked.getThresholds.mockResolvedValue({ data: { policies: [policy] } } as never);
+    mocked.getPredictionPerformance.mockResolvedValue({ data: {
+      markets: ['btts_yes'], alerts: [], rows: [{
+        model: policy.model, version: 1, market: 'btts_yes', retrospective: false,
+        shadow: { ...metrics, threshold: .68 }, all: metrics,
+      }],
+    } } as never);
+    mocked.saveShadowThreshold.mockResolvedValue({ data: { policies: [policy] } } as never);
+    const user = userEvent;
+    renderScreen('performance');
+    const row = await screen.findByRole('row', { name: /Shadow suggestion 68.0%/ });
+    expect(within(row).getByText('66.7%')).toBeVisible();
+    expect(within(row).getByText('2 / 1')).toBeVisible();
+    await user.selectOptions(screen.getByLabelText('Market'), 'btts_yes');
+    await user.selectOptions(screen.getByLabelText('Model'), 'coherent-candidate');
+    await waitFor(() => expect(mocked.getPredictionPerformance).toHaveBeenLastCalledWith(
+      expect.objectContaining({ market: 'btts_yes', model: 'coherent-candidate' }),
+    ));
+    await user.click(screen.getByText(/V2 BTTS shadow threshold/));
+    const input = screen.getByLabelText('Shadow threshold (%)');
+    await user.clear(input);
+    await user.type(input, '69');
+    await user.type(screen.getByLabelText('Reason'), 'Compare coverage');
+    await user.click(screen.getByRole('button', { name: 'Save shadow revision' }));
+    expect(mocked.saveShadowThreshold).toHaveBeenCalledWith(policy, .69, 'Compare coverage');
+  });
+});
+
 describe('Statistical model control', () => {
   it('shows the active version and confirms activation of Statistical V2', async () => {
     mocked.activateStatisticalModel.mockResolvedValue({
