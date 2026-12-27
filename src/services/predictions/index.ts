@@ -34,6 +34,7 @@ export const getPredictionsByFixture = async (fixtureId: number) => {
 export interface PredictionEnvelopeRow {
   id: number;
   engine_version: string;
+  statistical_model_id?: 'production' | 'coherent-candidate';
   config_hash: string;
   generated_at: string;
   as_of: string;

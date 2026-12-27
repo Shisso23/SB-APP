@@ -67,18 +67,19 @@ function ShadowEditor({ policy, onSaved }: { policy: ThresholdPolicy; onSaved: (
     }
   };
   return <details className="ax-disclosure">
-    <summary>V2 BTTS shadow threshold · {percent(threshold)} · revision {policy.version}</summary>
+    <summary>V2 BTTS {threshold == null ? 'live' : 'shadow'} threshold · {percent(threshold ?? policy.live.suggestions.btts_yes)} · revision {policy.version}</summary>
     <p className="ax-muted my-2 text-sm">Live suggestion {percent(policy.live.suggestions.btts_yes)} ·
       Home and away scoring {percent(policy.live.suggestions.home_over_0_5)} / {percent(policy.live.suggestions.away_over_0_5)} ·
-      Priced selection {percent(policy.live.prices.btts_yes)}</p>
-    <form className="ax-toolbar" onSubmit={submit}>
+      Priced selection {percent(policy.live.prices.btts_yes)} ·
+      Total goals 3–6 {percent(policy.live.suggestions.total_3_6)}</p>
+    {threshold != null && <form className="ax-toolbar" onSubmit={submit}>
       <label>Shadow threshold (%)<input type="number" required min="0.01" max="99.99" step="0.01"
         value={value} onChange={e => setValue(e.target.value)} disabled={saving} /></label>
       <label>Reason<input required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} disabled={saving} /></label>
       <button className="ax-button" type="submit" disabled={saving || !reason.trim() || Number(value) / 100 === threshold}>
         {saving ? 'Saving…' : 'Save shadow revision'}
       </button>
-    </form>
+    </form>}
     {error && <Feedback error>{error}</Feedback>}
   </details>;
 }

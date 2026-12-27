@@ -84,6 +84,8 @@ const predictionRowToFixturePrediction = (row?: PredictionEnvelopeRow): DeskFore
   const current = row?.fixture;
   return {
     ...output,
+    // Older saved rows can identify the model on the envelope alone.
+    dataQuality: { ...output.dataQuality, modelMode: row?.statistical_model_id ?? output.dataQuality?.modelMode },
     isActionable: row?.is_actionable,
     // Preserve the model output and use the current kickoff, status and score
     // for display and pre-match eligibility.
