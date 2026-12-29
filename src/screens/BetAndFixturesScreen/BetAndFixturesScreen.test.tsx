@@ -388,12 +388,16 @@ it('renders the live V2 BTTS and total goals 3–6 thresholds from the server', 
   });
   const highlights = {
     btts_yes: { level: 'suggested' as const, probability: .68, preference: { ...preferenceWire('btts_yes'), suggest: .68 } },
-    total_3_6: { level: 'suggested' as const, probability: .57, preference: { ...preferenceWire('total_3_6'), suggest: .57 } },
+    total_3_6: {
+      level: 'suggested' as const, probability: .57, preference: { ...preferenceWire('total_3_6'), suggest: .57 },
+      rangeProbabilities: { below: .36, above: .07 },
+    },
   };
   render(<EnginePredictionPanel prediction={prediction} highlights={highlights} onCaptureOdds={jest.fn()} />);
   expect(screen.getByText(/meets the 68% suggestion threshold/i)).toBeVisible();
   fireEvent.click(screen.getByText('More prediction options'));
   expect(screen.getByText(/meets the 57% suggestion threshold/i)).toBeVisible();
+  expect(screen.getByText('Below range 36% · Above range 7%')).toBeVisible();
 });
 
 it('keeps every forecast visible with an honest empty suggestion state when probabilities are missing', () => {

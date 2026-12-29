@@ -154,11 +154,17 @@ interface BetListResponse {
 const selectionInputs = (predictions: FixturePrediction[]) => predictions.map((prediction) => {
   const { id, timestamp, status } = prediction.fixture.fixture;
   const { homeSampleSize, awaySampleSize, modelMode, thresholdVersion } = prediction.dataQuality;
+  const teamInputs = (team: FixturePrediction['homeTeam']) => ({
+    overallSampleSize: team.overallSampleSize,
+    ...(modelMode === 'coherent-candidate' && team.venueForm?.matches && {
+      venueForm: { matches: team.venueForm.matches.map(({ goals }) => ({ goals })) },
+    }),
+  });
   return {
     fixture: { fixture: { id, timestamp, status: { short: status.short } } },
     dataQuality: { homeSampleSize, awaySampleSize, modelMode, thresholdVersion },
-    homeTeam: { overallSampleSize: prediction.homeTeam.overallSampleSize },
-    awayTeam: { overallSampleSize: prediction.awayTeam.overallSampleSize },
+    homeTeam: teamInputs(prediction.homeTeam),
+    awayTeam: teamInputs(prediction.awayTeam),
     probabilities: { baseScorelines: prediction.probabilities.baseScorelines },
     markets: prediction.markets.map(({
       marketId, modelProbability, decimalOdds, oddsStale, oddsTimestamp, qualifies,
@@ -181,6 +187,7 @@ export const getSuggestedBetList = async ({ predictions, limit }: { predictions:
 
 /** Per-market suggested/strong/none display level for one fixture. */
 export interface MarketHighlight {
+  rangeProbabilities?: { below: number; above: number };
   level: HighlightLevel;
   probability: number | null;
   preference: MarketPreference;

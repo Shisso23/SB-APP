@@ -451,6 +451,9 @@ export const EnginePredictionPanel: React.FC<{
         </div>
         <div className="mt-1 text-sm font-bold tabular-nums text-emerald-200">{probability === undefined ? (highlightsLoading ? 'Loading probability…' : 'Probability unavailable') : pct(probability)}</div>
         <ProbabilityTrack value={probability} />
+        {marketHighlight?.rangeProbabilities && <p className="mt-1 text-xs text-slate-300">
+          Below range {pct(marketHighlight.rangeProbabilities.below)} · Above range {pct(marketHighlight.rangeProbabilities.above)}
+        </p>}
         {preference && <ForecastHighlight probability={probability} preference={{ ...preference, label }} progressive={marketId === 'btts_yes'} level={marketHighlight?.level}
           note={marketHighlight?.impliedBy?.length ? `Qualified using ${marketHighlight.impliedBy
             .map(id => marketDisplayLabel(id, FORECAST_HIGHLIGHTS[id as ForecastId]?.label)).join(' and ')}.` : undefined} />}

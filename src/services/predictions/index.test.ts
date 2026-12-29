@@ -1,5 +1,6 @@
 import { apiClient, apiGet } from '../api/client';
-import { getPredictionsByLeagueSeason, getPredictionWorkspace, savePredictionWorkspace } from './index';
+import { getHighlightLevels, getSuggestedBetList, getPredictionsByLeagueSeason, getPredictionWorkspace, savePredictionWorkspace } from './index';
+import type { FixturePrediction } from '../../prediction-engine/types';
 
 jest.mock('../api/client', () => ({
   apiGet: jest.fn(),
@@ -11,6 +12,23 @@ const get = apiGet as jest.Mock;
 const post = apiClient.post as jest.Mock;
 const row = (id: number) => ({ id, output: { fixture: { fixture: { id } } } });
 beforeEach(() => { get.mockReset(); post.mockReset(); });
+
+test('both V2 requests send only venue scores for range qualification', async () => {
+  const matches = [{ goals: { home: 1, away: 2 }, fixture: { id: 99 } }];
+  const team = { overallSampleSize: 12, venueForm: { matches } };
+  const prediction = {
+    fixture: { fixture: { id: 1, timestamp: 1234, status: { short: 'NS' } } },
+    dataQuality: { modelMode: 'coherent-candidate', thresholdVersion: 3 },
+    homeTeam: team, awayTeam: team, markets: [], probabilities: { baseScorelines: [] },
+  } as unknown as FixturePrediction;
+  await getHighlightLevels({ predictions: [prediction] });
+  await getSuggestedBetList({ predictions: [prediction] });
+  const expected = { overallSampleSize: 12, venueForm: { matches: [{ goals: { home: 1, away: 2 } }] } };
+  for (const [, body] of post.mock.calls) {
+    expect(body.predictions[0].homeTeam).toEqual(expected);
+    expect(body.predictions[0].awayTeam).toEqual(expected);
+  }
+});
 
 test('reads every league prediction page rather than dropping fixtures after the first fifty', async () => {
   get.mockResolvedValueOnce({ data: { response: [row(1)], paging: { current: 1, total: 2 } } })
