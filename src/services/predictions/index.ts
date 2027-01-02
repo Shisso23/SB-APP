@@ -163,7 +163,11 @@ const selectionInputs = (predictions: FixturePrediction[]) => predictions.map((p
     dataQuality: { homeSampleSize, awaySampleSize, modelMode, thresholdVersion },
     homeTeam: teamInputs(prediction.homeTeam),
     awayTeam: teamInputs(prediction.awayTeam),
-    probabilities: { baseScorelines: prediction.probabilities.baseScorelines },
+    probabilities: {
+      baseScorelines: prediction.probabilities.baseScorelines,
+      homeScores: prediction.probabilities.homeScores,
+      awayScores: prediction.probabilities.awayScores,
+    },
     selections: prediction.selections?.map(({ marketId, modelProbability }) => ({ marketId, modelProbability })),
     markets: prediction.markets.map(({
       marketId, modelProbability, decimalOdds, oddsStale, oddsTimestamp, qualifies, impliedBy,
@@ -186,6 +190,7 @@ export const getSuggestedBetList = async ({ predictions, limit }: { predictions:
 
 /** Per-market suggested/strong/none display level for one fixture. */
 export interface MarketHighlight {
+  forecastOnly?: boolean;
   rangeProbabilities?: { below: number; above: number };
   level: HighlightLevel;
   probability: number | null;

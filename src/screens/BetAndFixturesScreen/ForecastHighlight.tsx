@@ -44,7 +44,7 @@ export const ForecastHighlight: React.FC<{
     <strong className="inline-flex items-center gap-1.5"><span aria-hidden="true">{strong ? '✦' : '✓'}</span>
       {note ? 'Supported by related markets' : strong ? 'Strong highlight' : 'Highlighted'}
     </strong>
-    <span>{note ?? (threshold === null ? 'Qualified by the prediction engine.'
+    <span>{note ?? (threshold === null ? 'Meets the model’s probability rules.'
       : `Meets the ${(threshold * 100).toFixed(0)}% ${strong ? 'stronger-highlight' : 'suggestion'} threshold.`)}</span>
   </div>;
 };

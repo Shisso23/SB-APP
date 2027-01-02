@@ -118,7 +118,7 @@ test('engine-only suggestions and clipboard text omit frontend cutoffs', async (
   const writeText = jest.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   render(<SuggestedBetList {...props} predictions={[prediction]} />);
-  expect(await screen.findByText('Qualified by the prediction engine.')).toBeInTheDocument();
+  expect(await screen.findByText('Meets the model’s probability rules.')).toBeInTheDocument();
   expect(screen.queryByText(/threshold/i)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Copy list' }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('54.00%')));

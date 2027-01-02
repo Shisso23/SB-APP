@@ -381,6 +381,27 @@ it('keeps the suggested bet list first for easy discovery, removes model-pick se
 });
 
 
+it('shows forecast-only highlights for a failed price and missing odds separately', () => {
+  const prediction = predictFixture({
+    fixture: makeApiFixture(999, Date.now() + 3_600_000, currentYear, false),
+    allFixtures: [], leaguesStandings: [],
+  });
+  const homeWin = prediction.markets.find(market => market.marketId === 'home_win')!;
+  homeWin.decimalOdds = 1.18;
+  const highlights = {
+    home_win: { level: 'suggested' as const, probability: .6651, forecastOnly: true,
+      preference: { ...preferenceWire('home_win'), suggest: null, strong: null } },
+    home_or_draw: { level: 'suggested' as const, probability: .8555, forecastOnly: true,
+      preference: { ...preferenceWire('home_or_draw'), suggest: null, strong: null } },
+  };
+  render(<EnginePredictionPanel prediction={prediction} highlights={highlights}
+    additionalFrontendPredictionFilters={false} onCaptureOdds={jest.fn()} />);
+  expect(screen.getByText('67%')).toBeVisible();
+  expect(screen.getByText('Forecast only · price checks failed')).toBeVisible();
+  expect(screen.getByText('Forecast only · odds unavailable')).toBeVisible();
+  expect(screen.getAllByText('Meets the model’s probability rules.')).toHaveLength(2);
+});
+
 it('renders the live V2 BTTS and total goals 3–6 thresholds from the server', () => {
   const prediction = predictFixture({
     fixture: makeApiFixture(999, Date.now() + 3_600_000, currentYear, false),

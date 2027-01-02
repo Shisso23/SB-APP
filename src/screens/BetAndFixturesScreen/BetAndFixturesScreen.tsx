@@ -429,6 +429,7 @@ export const EnginePredictionPanel: React.FC<{
 
   const renderMarket = (marketId: ForecastId) => {
     const marketHighlight = highlights?.[marketId];
+    const market = prediction.markets.find(entry => entry.marketId === marketId);
     const preference = marketHighlight?.preference;
     // The saved forecast contains the probabilities. The server annotates them
     // with qualification levels independently of this initial rendering.
@@ -458,6 +459,11 @@ export const EnginePredictionPanel: React.FC<{
         {preference && <ForecastHighlight probability={probability} preference={{ ...preference, label }} progressive={marketId === 'btts_yes'} level={marketHighlight?.level}
           note={marketHighlight?.impliedBy?.length ? `Qualified using ${marketHighlight.impliedBy
             .map(id => marketDisplayLabel(id, FORECAST_HIGHLIGHTS[id as ForecastId]?.label)).join(' and ')}.` : undefined} />}
+        {marketHighlight?.forecastOnly && <p className="mt-1 text-xs text-amber-200">
+          {market?.decimalOdds == null ? 'Forecast only · odds unavailable'
+            : market.oddsStale ? 'Forecast only · odds need refreshing'
+              : 'Forecast only · price checks failed'}
+        </p>}
         {isRange && marketId !== 'total_0_3' && <p className="mt-1 text-xs text-slate-400">{meaning}</p>}
         {isRange && <div className="mt-1 text-xs text-slate-400">Base scoreline model: sum of matching outcomes in the complete normalized grid; separate from prior-blended totals.</div>}
         {marketId === 'under_3_5' && <details className="mt-2 border-t border-slate-700">

@@ -167,8 +167,8 @@ export default function StatisticalModelsPanel({ date, configured }: { date: str
             <span aria-hidden="true">{configuration.additionalFrontendPredictionFilters === false ? 'OFF' : 'ON'}</span>
           </label>
           <p className="ax-muted text-sm">
-            ON applies the additional display thresholds and support rules. OFF highlights markets the engine qualifies
-            or recommends. The setting applies to all users on their next forecast refresh.
+            ON applies additional display thresholds and support rules. OFF highlights forecasts that pass the
+            model’s probability and scoring checks, even without odds. The setting applies to all users on their next forecast refresh.
           </p>
         </div>
         <div className="ax-detail-grid">

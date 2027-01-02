@@ -24,7 +24,7 @@ test('engine decisions render without a local threshold or BTTS prominence', () 
   const preference = { label: 'BTTS', suggest: null, strong: null };
   const { rerender, container } = render(<ForecastHighlight probability={.61} preference={preference}
     level="suggested" progressive />);
-  expect(screen.getByText('Qualified by the prediction engine.')).toBeVisible();
+  expect(screen.getByText('Meets the model’s probability rules.')).toBeVisible();
   expect(container.firstChild).not.toHaveAttribute('style');
   rerender(<ForecastHighlight probability={.98} preference={preference} level="none" progressive />);
   expect(container).toBeEmptyDOMElement();

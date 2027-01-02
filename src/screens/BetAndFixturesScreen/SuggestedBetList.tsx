@@ -43,7 +43,7 @@ const formatSuggestionsForClipboard = (
       ? `${index + 1}. ${fixture.teams.home.name} vs ${fixture.teams.away.name} | ${fixture.league.name} | ${fixture.fixture.date}`
       : `${index + 1}. ${marketLabel}`;
     const threshold = suggestion.preference.suggest === null
-      ? 'Qualified by the prediction engine'
+      ? 'Meets the model’s probability rules'
       : `Threshold ${(suggestion.preference.suggest * 100).toFixed(0)}%`;
     return `${header}\n${marketLabel} | Forecast ${(suggestion.probability * 100).toFixed(2)}% | ${threshold}\n${suggestion.explanation}\n${quote} | ${PRICE_STATUS_LABELS[suggestion.priceStatus]}${suggestion.preference.isRange ? '\nSource: base scoreline model, separate from prior-blended totals.' : ''}${suggestion.historyLimited ? '\nLimited team history; inspect the statistics.' : ''}${suggestion.impliedBy && suggestion.preference.suggest !== null ? '\nQualifies via combined markets that already passed their own thresholds.' : ''}${suggestion.diversityAlternative ? `\nChosen for variety; strongest qualifying option for this match: ${selectionAlternativeLabel(suggestion.diversityAlternative.label)} (${(suggestion.diversityAlternative.probability * 100).toFixed(2)}%).` : ''}`;
   }),
@@ -150,7 +150,7 @@ export const SuggestedBetList: React.FC<{
         </div>
       </div>
       {usesLatestVersions && <p className="mt-2 text-xs text-slate-300">Suggestions use the latest eligible forecasts. Saved cards retain the version you generated.</p>}
-      <p className="mt-2 text-xs text-slate-400">{engineOnly ? 'Suggestions use the prediction engine’s qualifications and recommendations.'
+      <p className="mt-2 text-xs text-slate-400">{engineOnly ? 'The model’s price checks determine which highlighted forecasts can appear here.'
         : 'Suggestions use the configured market thresholds.'} Open the analysis to see why a market was selected.</p>
       <p className="mt-2 text-xs text-amber-200">Percentages estimate the likelihood of specific match outcomes. They are separate from historical performance.</p>
       {copyMessage && <p role="status" className="mt-2 text-xs text-slate-200">{copyMessage}</p>}
@@ -167,7 +167,7 @@ export const SuggestedBetList: React.FC<{
       )}
       {!statistical ? <p className="mt-3 text-sm text-slate-300">Switch to Statistical to generate this list. Legacy rules do not supply forecast probabilities.</p>
         : !suggestions.length ? (!showError && <p className="mt-3 text-sm text-slate-300">{isLoading ? 'Your suggested list will appear when forecasts are ready.' : !ready ? 'An active pass and match forecasts are needed to build a suggested list.' : predictions.length
-          ? (engineOnly ? 'The prediction engine qualified no upcoming matches.' : 'No upcoming matches meet your suggestion thresholds.') : hasSavedForecasts ? 'Saved forecasts are available below. Suggestions use current pre-match forecasts.' : 'Load match forecasts to see suggested selections.'}</p>)
+          ? (engineOnly ? 'No upcoming matches passed the model’s price checks.' : 'No upcoming matches meet your suggestion thresholds.') : hasSavedForecasts ? 'Saved forecasts are available below. Suggestions use current pre-match forecasts.' : 'Load match forecasts to see suggested selections.'}</p>)
         : <>
           <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-300">
             <span>{suggestions.length} of up to {currentResult?.limit ?? limit} matches</span><span>·</span><span>{familyCount} market {familyCount === 1 ? 'type' : 'types'}</span><span>·</span><span>{checkedCount} with price checks passed</span><span>·</span><span>{suggestions.length - checkedCount} need price review</span>
