@@ -4,6 +4,7 @@ import {
   compareStatisticalModels,
   getStatisticalModelConfiguration,
   regenerateStatisticalPredictions,
+  setAdditionalFrontendPredictionFilters,
 } from '../../services/admin';
 import type {
   StatisticalModel,
@@ -78,6 +79,22 @@ export default function StatisticalModelsPanel({ date, configured }: { date: str
 
   const active = configuration?.active;
 
+  const changeFilters = async (enabled: boolean) => {
+    setPending('Saving prediction filters…');
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await setAdditionalFrontendPredictionFilters(enabled);
+      setConfiguration(data);
+      setComparison(undefined);
+      setMessage(`Additional Frontend Prediction Filters are ${data.additionalFrontendPredictionFilters ? 'ON' : 'OFF'} for all users.`);
+    } catch (caught) {
+      setError(describeFailure(caught));
+    } finally {
+      setPending('');
+    }
+  };
+
   const activate = async (model: StatisticalModel) => {
     if (!configuration || model.internalId === active?.internalId) return;
     const warning = model.internalId === 'coherent-candidate'
@@ -140,6 +157,20 @@ export default function StatisticalModelsPanel({ date, configured }: { date: str
     <Panel title="Statistical Model Configuration"
       subtitle="Central activation of the Statistical prediction engine; customer-facing engines remain unchanged.">
       {configuration && <>
+        <div className="mb-4 rounded-lg border border-slate-200 p-3">
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" role="switch" className="h-4 w-4 accent-teal-700"
+              checked={configuration.additionalFrontendPredictionFilters !== false}
+              disabled={Boolean(pending)}
+              onChange={event => void changeFilters(event.target.checked)} />
+            Additional Frontend Prediction Filters
+            <span aria-hidden="true">{configuration.additionalFrontendPredictionFilters === false ? 'OFF' : 'ON'}</span>
+          </label>
+          <p className="ax-muted text-sm">
+            ON applies the additional display thresholds and support rules. OFF highlights markets the engine qualifies
+            or recommends. The setting applies to all users on their next forecast refresh.
+          </p>
+        </div>
         <div className="ax-detail-grid">
           <div><dt>Active version</dt><dd>{configuration.active.label}</dd></div>
           <div><dt>Internal identifier</dt><dd>{configuration.active.internalId}</dd></div>

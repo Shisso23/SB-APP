@@ -105,15 +105,12 @@ export const savePredictionWorkspace = async (workspace: {
 export const clearPredictionWorkspace = () => apiClient.delete(`${endpoint}workspace/`);
 
 /**
- * Server-computed display preference for a market: the SAME label/meaning/
- * threshold wording `FORECAST_HIGHLIGHTS` always showed, just sourced from the
- * server instead of a local copy. `isRange` is a boolean (not the structured
- * range) because every renderer only ever checked it for truthiness.
+ * The server supplies display thresholds only when additional filters are enabled.
  */
 export interface MarketPreference {
   label: string;
   meaning: string;
-  suggest: number;
+  suggest: number | null;
   strong: number | null;
   isRange: boolean;
 }
@@ -143,6 +140,7 @@ export interface BetListSuggestion {
 }
 
 interface BetListResponse {
+  additionalFrontendPredictionFilters: boolean;
   errors: unknown[];
   results: number;
   response: BetListSuggestion[];
@@ -166,11 +164,12 @@ const selectionInputs = (predictions: FixturePrediction[]) => predictions.map((p
     homeTeam: teamInputs(prediction.homeTeam),
     awayTeam: teamInputs(prediction.awayTeam),
     probabilities: { baseScorelines: prediction.probabilities.baseScorelines },
+    selections: prediction.selections?.map(({ marketId, modelProbability }) => ({ marketId, modelProbability })),
     markets: prediction.markets.map(({
-      marketId, modelProbability, decimalOdds, oddsStale, oddsTimestamp, qualifies,
+      marketId, modelProbability, decimalOdds, oddsStale, oddsTimestamp, qualifies, impliedBy,
       passedEdgeThreshold, passedProbabilityThreshold, expectedValue, bookmaker,
     }) => ({
-      marketId, modelProbability, decimalOdds, oddsStale, oddsTimestamp, qualifies,
+      marketId, modelProbability, decimalOdds, oddsStale, oddsTimestamp, qualifies, impliedBy,
       passedEdgeThreshold, passedProbabilityThreshold, expectedValue, bookmaker,
     })),
   };
@@ -200,6 +199,7 @@ export interface HighlightLevelsRow {
 }
 
 interface HighlightLevelsResponse {
+  additionalFrontendPredictionFilters: boolean;
   errors: unknown[];
   results: number;
   response: HighlightLevelsRow[];
@@ -207,8 +207,7 @@ interface HighlightLevelsResponse {
 
 /**
  * Server-computed per-market highlight levels for the caller's own already-
- * fetched predictions, via the SAME canonical thresholds the Official Daily
- * List and Suggested Bet List both use.
+ * fetched predictions, using the same display policy as the ranked lists.
  */
 export const getHighlightLevels = async ({ predictions }: { predictions: FixturePrediction[] }) => {
   return apiClient.post<HighlightLevelsResponse>(`${endpoint}highlights/`, { predictions: selectionInputs(predictions) });

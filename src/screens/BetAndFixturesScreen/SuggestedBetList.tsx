@@ -42,12 +42,16 @@ const formatSuggestionsForClipboard = (
     const header = fixture
       ? `${index + 1}. ${fixture.teams.home.name} vs ${fixture.teams.away.name} | ${fixture.league.name} | ${fixture.fixture.date}`
       : `${index + 1}. ${marketLabel}`;
-    return `${header}\n${marketLabel} | Forecast ${(suggestion.probability * 100).toFixed(2)}% | Threshold ${(suggestion.preference.suggest * 100).toFixed(0)}%\n${suggestion.explanation}\n${quote} | ${PRICE_STATUS_LABELS[suggestion.priceStatus]}${suggestion.preference.isRange ? '\nSource: base scoreline model, separate from prior-blended totals.' : ''}${suggestion.historyLimited ? '\nLimited team history; inspect the statistics.' : ''}${suggestion.impliedBy ? '\nQualifies via combined markets that already passed their own thresholds.' : ''}${suggestion.diversityAlternative ? `\nChosen for variety; strongest qualifying option for this match: ${selectionAlternativeLabel(suggestion.diversityAlternative.label)} (${(suggestion.diversityAlternative.probability * 100).toFixed(2)}%).` : ''}`;
+    const threshold = suggestion.preference.suggest === null
+      ? 'Qualified by the prediction engine'
+      : `Threshold ${(suggestion.preference.suggest * 100).toFixed(0)}%`;
+    return `${header}\n${marketLabel} | Forecast ${(suggestion.probability * 100).toFixed(2)}% | ${threshold}\n${suggestion.explanation}\n${quote} | ${PRICE_STATUS_LABELS[suggestion.priceStatus]}${suggestion.preference.isRange ? '\nSource: base scoreline model, separate from prior-blended totals.' : ''}${suggestion.historyLimited ? '\nLimited team history; inspect the statistics.' : ''}${suggestion.impliedBy && suggestion.preference.suggest !== null ? '\nQualifies via combined markets that already passed their own thresholds.' : ''}${suggestion.diversityAlternative ? `\nChosen for variety; strongest qualifying option for this match: ${selectionAlternativeLabel(suggestion.diversityAlternative.label)} (${(suggestion.diversityAlternative.probability * 100).toFixed(2)}%).` : ''}`;
   }),
 ].join('\n\n');
 
 export const SuggestedBetList: React.FC<{
   predictions: FixturePrediction[];
+  refresh?: number;
   hasSavedForecasts?: boolean;
   usesLatestVersions?: boolean;
   loading: boolean;
@@ -56,13 +60,14 @@ export const SuggestedBetList: React.FC<{
   selectedPickKeys: string[];
   onReview: (prediction: FixturePrediction) => void;
   onTogglePick: (fixtureId: number, market: MarketValue) => void;
-}> = ({ predictions, hasSavedForecasts, usesLatestVersions, loading, statistical, ready = true, selectedPickKeys, onReview, onTogglePick }) => {
+}> = ({ predictions, refresh, hasSavedForecasts, usesLatestVersions, loading, statistical, ready = true, selectedPickKeys, onReview, onTogglePick }) => {
   const [expanded, setExpanded] = useState(true);
   const contentId = useId();
   const [limit, setLimit] = useState(DEFAULT_BET_LIST_SIZE);
   const [copyMessage, setCopyMessage] = useState('');
   const [result, setResult] = useState<{
     suggestions: BetListSuggestion[];
+    additionalFrontendPredictionFilters: boolean;
     predictionsById: Map<number, FixturePrediction>;
     limit: number;
   }>();
@@ -90,6 +95,7 @@ export const SuggestedBetList: React.FC<{
         }
         setResult({
           suggestions: response.data.response,
+          additionalFrontendPredictionFilters: response.data.additionalFrontendPredictionFilters,
           predictionsById: new Map(predictions.map(prediction => [prediction.fixture.fixture.id, prediction])),
           limit,
         });
@@ -101,10 +107,11 @@ export const SuggestedBetList: React.FC<{
         setCompletedRequest(request);
       });
     return () => { requestIdRef.current += 1; };
-  }, [predictions, limit, statistical, ready, attempt, loading]);
+  }, [predictions, limit, statistical, ready, attempt, loading, refresh]);
 
   const currentResult = ready && statistical && (loading || predictions.length > 0) ? result : undefined;
   const suggestions = currentResult?.suggestions ?? [];
+  const engineOnly = currentResult?.additionalFrontendPredictionFilters === false;
   const analysisPending = predictions.length > 0 && (completedRequest?.predictions !== predictions
     || completedRequest.limit !== limit || completedRequest.attempt !== attempt);
   const isLoading = ready && statistical && (loading || analysisPending);
@@ -143,7 +150,8 @@ export const SuggestedBetList: React.FC<{
         </div>
       </div>
       {usesLatestVersions && <p className="mt-2 text-xs text-slate-300">Suggestions use the latest eligible forecasts. Saved cards retain the version you generated.</p>}
-      <p className="mt-2 text-xs text-slate-400">Suggestions use the configured market thresholds. Open the analysis to see why a market was selected.</p>
+      <p className="mt-2 text-xs text-slate-400">{engineOnly ? 'Suggestions use the prediction engine’s qualifications and recommendations.'
+        : 'Suggestions use the configured market thresholds.'} Open the analysis to see why a market was selected.</p>
       <p className="mt-2 text-xs text-amber-200">Percentages estimate the likelihood of specific match outcomes. They are separate from historical performance.</p>
       {copyMessage && <p role="status" className="mt-2 text-xs text-slate-200">{copyMessage}</p>}
       {isLoading && <p aria-live="polite" className="mt-3 text-sm text-cyan-100">
@@ -158,7 +166,8 @@ export const SuggestedBetList: React.FC<{
         </div>
       )}
       {!statistical ? <p className="mt-3 text-sm text-slate-300">Switch to Statistical to generate this list. Legacy rules do not supply forecast probabilities.</p>
-        : !suggestions.length ? (!showError && <p className="mt-3 text-sm text-slate-300">{isLoading ? 'Your suggested list will appear when forecasts are ready.' : !ready ? 'An active pass and match forecasts are needed to build a suggested list.' : predictions.length ? 'No upcoming matches meet your suggestion thresholds.' : hasSavedForecasts ? 'Saved forecasts are available below. Suggestions use current pre-match forecasts.' : 'Load match forecasts to see suggested selections.'}</p>)
+        : !suggestions.length ? (!showError && <p className="mt-3 text-sm text-slate-300">{isLoading ? 'Your suggested list will appear when forecasts are ready.' : !ready ? 'An active pass and match forecasts are needed to build a suggested list.' : predictions.length
+          ? (engineOnly ? 'The prediction engine qualified no upcoming matches.' : 'No upcoming matches meet your suggestion thresholds.') : hasSavedForecasts ? 'Saved forecasts are available below. Suggestions use current pre-match forecasts.' : 'Load match forecasts to see suggested selections.'}</p>)
         : <>
           <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-300">
             <span>{suggestions.length} of up to {currentResult?.limit ?? limit} matches</span><span>·</span><span>{familyCount} market {familyCount === 1 ? 'type' : 'types'}</span><span>·</span><span>{checkedCount} with price checks passed</span><span>·</span><span>{suggestions.length - checkedCount} need price review</span>
@@ -187,10 +196,10 @@ export const SuggestedBetList: React.FC<{
                   <summary className="cursor-pointer py-2.5 text-sm font-semibold text-slate-200">Selection analysis</summary>
                   <div className="space-y-1 pb-3">
                     <p className="text-xs text-slate-300">{FORECAST_FAMILY_LABELS[family] ?? family}</p>
-                    {impliedBy && <p className="mt-2 text-xs text-cyan-200">Qualifies via combined markets that already passed their own thresholds.</p>}
+                    {impliedBy && !engineOnly && <p className="mt-2 text-xs text-cyan-200">Qualifies via combined markets that already passed their own thresholds.</p>}
                     {diversityAlternative && <p className="mt-2 text-xs text-cyan-200">Chosen for variety. Strongest qualifying option for this match: {selectionAlternativeLabel(diversityAlternative.label)} ({(diversityAlternative.probability * 100).toFixed(2)}%).</p>}
                     <ForecastHighlight probability={probability} preference={{ ...preference, label }} progressive={marketId === 'btts_yes'} level={suggestion.level}
-                      note={impliedBy ? 'Qualified using related markets that passed their thresholds.' : undefined} />
+                      note={impliedBy && !engineOnly ? 'Qualified using related markets that passed their thresholds.' : undefined} />
                     <p className="mt-2 text-xs text-slate-300">{suggestion.explanation}</p>
                     {preference.isRange && <p className="mt-1 text-xs text-slate-400">Base scoreline model; separate from prior-blended totals. This range model is unvalidated.</p>}
                     {!preference.isRange && market && prediction.dataQuality.weakMarkets.includes(market.marketId) && <p className="mt-1 text-xs text-amber-200">Weak or unvalidated market model.</p>}

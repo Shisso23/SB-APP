@@ -408,11 +408,12 @@ const pct = (value: number, decimals = 0) =>
 export const EnginePredictionPanel: React.FC<{
   prediction: FixturePrediction;
   highlights?: Record<string, MarketHighlight>;
+  additionalFrontendPredictionFilters?: boolean;
   highlightsLoading?: boolean;
   savedOnly?: boolean;
   oddsMessage?: string;
   onCaptureOdds: (prediction: FixturePrediction) => Promise<string>;
-}> = ({ prediction: sourcePrediction, highlights, highlightsLoading, savedOnly, oddsMessage, onCaptureOdds }) => {
+}> = ({ prediction: sourcePrediction, highlights, additionalFrontendPredictionFilters, highlightsLoading, savedOnly, oddsMessage, onCaptureOdds }) => {
   const prediction = visibleForecastPrediction(sourcePrediction);
   const [capturingOdds, setCapturingOdds] = useState(false);
   const [captureMessage, setCaptureMessage] = useState('');
@@ -485,7 +486,11 @@ export const EnginePredictionPanel: React.FC<{
           {forecastIds.slice(firstMarkets.length).filter(id => id !== 'total_0_3').map(renderMarket)}
         </div>
       </details>
-      {highlights && !hasSuggestions && <p role="status" className="text-xs text-slate-300">No forecasts meet the configured suggestion thresholds.</p>}
+      {highlights && !hasSuggestions && <p role="status" className="text-xs text-slate-300">
+        {additionalFrontendPredictionFilters === false
+          ? 'The prediction engine qualified no markets for this fixture.'
+          : 'No forecasts meet the configured suggestion thresholds.'}
+      </p>}
       <details className="rounded-lg border border-slate-700">
         <summary className="cursor-pointer px-3 py-3 text-sm font-bold text-slate-200">Model and data notes</summary>
         <div className="space-y-2 px-3 pb-3 text-xs leading-relaxed text-slate-300">
@@ -631,6 +636,7 @@ const PredictionDesk: React.FC<{ workspaceDay: string; nowTick: number }> = ({ w
   const [highlightResult, setHighlightResult] = useState<{
     predictions: FixturePrediction[];
     matches: Record<number, Record<string, MarketHighlight>>;
+    additionalFrontendPredictionFilters?: boolean;
     error?: string;
   }>();
   const [highlightAttempt, setHighlightAttempt] = useState(0);
@@ -1851,6 +1857,13 @@ const PredictionDesk: React.FC<{ workspaceDay: string; nowTick: number }> = ({ w
   const currentHighlights = highlightResult?.predictions === highlightInputs ? highlightResult : undefined;
   const highlightsLoading = analysisReady && !currentHighlights;
 
+  useEffect(() => {
+    if (!analysisReady) return;
+    const refresh = () => setHighlightAttempt(value => value + 1);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [analysisReady]);
+
   const forecastIndex = useMemo(() => {
     const highlighted: string[] = [];
     const remaining: string[] = [];
@@ -1916,7 +1929,10 @@ const PredictionDesk: React.FC<{ workspaceDay: string; nowTick: number }> = ({ w
         if (response.data.errors?.length || highlightInputs.some(prediction => !matches[prediction.fixture.fixture.id])) {
           throw new Error('The server returned incomplete forecast highlights.');
         }
-        setHighlightResult({ predictions: highlightInputs, matches });
+        setHighlightResult({
+          predictions: highlightInputs, matches,
+          additionalFrontendPredictionFilters: response.data.additionalFrontendPredictionFilters,
+        });
       })
       .catch((error) => {
         if (highlightsRequestIdRef.current !== requestId) return;
@@ -2206,6 +2222,7 @@ const PredictionDesk: React.FC<{ workspaceDay: string; nowTick: number }> = ({ w
           </div>}
           {!workspaceRestoring && <SuggestedBetList
             key={user?.uid ?? 'guest'}
+            refresh={highlightAttempt}
             predictions={suggestionPredictions}
             hasSavedForecasts={visibleForecasts.length > 0}
             usesLatestVersions={shortlistInput.needsCurrentVersions && !!refreshedSuggestions && !refreshedSuggestions.error}
@@ -2330,6 +2347,7 @@ const PredictionDesk: React.FC<{ workspaceDay: string; nowTick: number }> = ({ w
                           <EnginePredictionPanel
                             prediction={enginePrediction}
                             highlights={currentHighlights?.matches[currentFixture.fixture.id]}
+                            additionalFrontendPredictionFilters={currentHighlights?.additionalFrontendPredictionFilters}
                             highlightsLoading={highlightsLoading}
                             savedOnly={savedOnly}
                             oddsMessage={oddsLoadMessages[currentFixture.fixture.id]}

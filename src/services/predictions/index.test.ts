@@ -16,10 +16,11 @@ beforeEach(() => { get.mockReset(); post.mockReset(); });
 test('both V2 requests send only venue scores for range qualification', async () => {
   const matches = [{ goals: { home: 1, away: 2 }, fixture: { id: 99 } }];
   const team = { overallSampleSize: 12, venueForm: { matches } };
+  const market = { marketId: 'btts_yes', modelProbability: .61, qualifies: true };
   const prediction = {
     fixture: { fixture: { id: 1, timestamp: 1234, status: { short: 'NS' } } },
     dataQuality: { modelMode: 'coherent-candidate', thresholdVersion: 3 },
-    homeTeam: team, awayTeam: team, markets: [], probabilities: { baseScorelines: [] },
+    homeTeam: team, awayTeam: team, markets: [market], selections: [market], probabilities: { baseScorelines: [] },
   } as unknown as FixturePrediction;
   await getHighlightLevels({ predictions: [prediction] });
   await getSuggestedBetList({ predictions: [prediction] });
@@ -27,6 +28,8 @@ test('both V2 requests send only venue scores for range qualification', async ()
   for (const [, body] of post.mock.calls) {
     expect(body.predictions[0].homeTeam).toEqual(expected);
     expect(body.predictions[0].awayTeam).toEqual(expected);
+    expect(body.predictions[0].markets[0]).toMatchObject(market);
+    expect(body.predictions[0].selections).toEqual([{ marketId: 'btts_yes', modelProbability: .61 }]);
   }
 });
 

@@ -124,6 +124,7 @@ beforeEach(() => {
   } as never);
   mocked.getStatisticalModelConfiguration.mockResolvedValue({
     data: {
+      additionalFrontendPredictionFilters: true,
       active: {
         internalId: 'production', version: 'v1', name: 'Statistical V1',
         label: 'Statistical V1 — Original Model',
@@ -205,6 +206,23 @@ describe('Prediction performance', () => {
 });
 
 describe('Statistical model control', () => {
+  it('saves the global filters independently and retains the last saved state if a request fails', async () => {
+    const { data } = await mocked.getStatisticalModelConfiguration();
+    mocked.setAdditionalFrontendPredictionFilters
+      .mockResolvedValueOnce({ data: { ...data, additionalFrontendPredictionFilters: false } } as never)
+      .mockRejectedValueOnce(new Error('Save failed'));
+    renderScreen('models');
+    const toggle = await screen.findByRole('switch', { name: 'Additional Frontend Prediction Filters' });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(mocked.setAdditionalFrontendPredictionFilters).toHaveBeenCalledWith(false);
+    await userEvent.click(toggle);
+    expect(await screen.findByText(/Statistical model request failed/)).toBeVisible();
+    expect(toggle).not.toBeChecked();
+    expect(mocked.activateStatisticalModel).not.toHaveBeenCalled();
+  });
+
   it('shows the active version and confirms activation of Statistical V2', async () => {
     mocked.activateStatisticalModel.mockResolvedValue({
       data: {

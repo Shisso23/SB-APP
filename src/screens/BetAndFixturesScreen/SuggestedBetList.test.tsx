@@ -107,6 +107,24 @@ test('offers up to five distinct matches, adjustable size, and copies a labelled
   expect(props.onTogglePick).not.toHaveBeenCalled();
 });
 
+test('engine-only suggestions and clipboard text omit frontend cutoffs', async () => {
+  const prediction = makeForecastBetPrediction({ now });
+  const suggestion = toSuggestion(prediction, prediction.markets[0].marketId);
+  mockGetSuggestedBetList.mockResolvedValue({ data: {
+    additionalFrontendPredictionFilters: false,
+    response: [{ ...suggestion, level: 'suggested', probability: .54,
+      preference: { ...suggestion.preference, suggest: null, strong: null } }],
+  } });
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  render(<SuggestedBetList {...props} predictions={[prediction]} />);
+  expect(await screen.findByText('Qualified by the prediction engine.')).toBeInTheDocument();
+  expect(screen.queryByText(/threshold/i)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Copy list' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('54.00%')));
+  expect(writeText.mock.calls[0][0]).not.toMatch(/threshold/i);
+});
+
 test('collapses the list without losing its size or refetching when reopened', async () => {
   const predictions = Array.from({ length: 5 }, (_, index) => makeForecastBetPrediction({ now, id: index + 1 }));
   mockBetList(predictions);

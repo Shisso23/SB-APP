@@ -73,6 +73,11 @@ export const getAdminStatus = () => apiGet<AdminStatusResponse>(`${base}status/`
 export const getStatisticalModelConfiguration = () =>
   apiGet<StatisticalModelConfigurationResponse>(`${base}statistical-model/`);
 
+export const setAdditionalFrontendPredictionFilters = (enabled: boolean) =>
+  apiClient.patch<StatisticalModelConfigurationResponse>(`${base}statistical-model/`, {
+    additionalFrontendPredictionFilters: enabled,
+  });
+
 export const activateStatisticalModel = (modelId: 'production' | 'coherent-candidate', reason: string) =>
   apiClient.post<StatisticalModelConfigurationResponse>(`${base}statistical-model/`, {
     modelId,

@@ -58,6 +58,7 @@ export interface StatisticalModelActivationHistory {
 }
 
 export interface StatisticalModelConfigurationResponse {
+  additionalFrontendPredictionFilters: boolean;
   active: StatisticalModel;
   available: StatisticalModel[];
   updatedAt: string | null;

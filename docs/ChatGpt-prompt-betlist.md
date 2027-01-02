@@ -33,13 +33,6 @@ Approximately 7–8 selections.
 
 This is my most important list.
 
-Focus primarily on:
-
-- Home wins.
-- Away wins.
-- Both teams to score.
-- Over 2.5 goals.
-- Over 3.5 goals where justified.
 
 I want you to identify genuinely compelling football forecasts, even when my application has not highlighted them.
 
